@@ -1,5 +1,98 @@
 -- ==========================================
--- ELGATO UI LIBRARY - V4.65 
+-- ELGATO UI LIBRARY - V4.67 COMPLETA
+-- Cambios V4.66:
+--   · Línea "elevador" del tab activo: al pasar de la tarjeta de usuario (Perfil) a otro tab, la línea ya no desaparece
+--     y reaparece desde el borde del sidebar. Ahora viaja visible todo el recorrido: la capa deja de recortar mientras
+--     la línea sale de la tarjeta (que está fuera del sidebar) y vuelve a recortar recién cuando la línea entró del todo
+--     al área del sidebar o llegó a su destino.
+-- Cambios V4.65:
+--   · Colorpicker: el botón "View all colors" ahora dice "View all personalizated colors" (inglés). Para que el texto entre,
+--     el botón es más ancho (168 px) y "Restablecer / Reset color" un poco más angosto (240 px).
+-- Cambios V4.64:
+--   · Íconos lucide: se portó la lógica de WindUI. La carga es sincrónica (caché local -> descarga de Footagesus/Icons Main-v2
+--     -> en Studio/sin writefile, RemoteFunction "GetIcons"), así que todos los íconos de lucide existen al crear la ventana
+--     (antes la carga era asíncrona y solo se actualizaban los ~60 íconos incluidos de base).
+--   · Se respeta el mapa Spritesheets del módulo (Image es una clave de ese mapa, no siempre un asset id).
+--   · Lo agregado con AddIcons nunca se pisa; "pack:nombre" y rbxassetid:// siguen funcionando.
+--   · Nuevo: ElGatoLib.Icon(nombre, pack) devuelve { spritesheet, { ImageRectSize, ImageRectPosition } } (como WindUI.Icon).
+-- Cambios V4.63:
+--   · Notificaciones: ahora tienen BlurUI. Cada tarjeta lleva un vidrio esmerilado detrás que cubre toda su altura
+--     y llega hasta la línea del borde inferior (incluida la zona de la barra de duración). Sigue a la tarjeta mientras
+--     aparece, se mueve o desaparece. Respeta Config.BlurUI (BlurUI = false en CreateWindow lo apaga en las notificaciones también)
+--     y se puede apagar en una puntual con Window:Notify({ Blur = false }). Ajustes: NOTIF_BLUR_INSET / NOTIF_BLUR_CORNER.
+-- Cambios V4.62:
+--   · Colorpicker: los colores personalizados ahora se guardan en <Library>/PersonalizatedColors/PersonalizatedColors.json
+--     (con alpha), fuera de la carpeta de configs. Se conservan aunque Config.Folder cambie y se comparten entre todos los folders.
+--     Si existía el archivo viejo <Library>/<Folder>/custom_colors.json, sus colores se migran solos la primera vez.
+-- Cambios V4.61:
+--   · Perfil: nuevo toggle "Extreme anonymous mode" debajo del Modo anónimo. Mientras está activo reemplaza por "---"
+--     tu nombre de usuario, tu nombre visible y tu ID en TODO el texto del juego: chat (también los mensajes de otras
+--     personas que te nombren), lista de jugadores, menús de Roblox, GUIs del juego, carteles y nametags del workspace
+--     y la propia librería. Al apagarlo se restauran los textos originales. Se guarda en las configs (Flag __UserExtremeAnonymous).
+--     API: Window:SetExtremeAnonymous(bool). Config.User = { ExtremeAnonymous = true } para arrancar activo.
+--   · Perfil: con Modo anónimo o Extreme anonymous mode activo, el avatar (tarjeta de usuario y encabezado del perfil)
+--     pasa a ser un signo de pregunta "?" en vez de un avatar de Roblox. Lo mismo si apagás "Mostrar avatar".
+-- Cambios V4.60:
+--   · Notificaciones: la barra de duración ahora queda DENTRO de la tarjeta, debajo del contenido (texto).
+--     Es una barra fina con bordes redondeados, con margen a los lados y abajo, y ya no toca el borde de la notificación.
+--     La notificación crece 8 px de alto para alojarla. Con ShowProgress = false mantiene el alto original.
+-- Cambios V4.59:
+--   · Perfil: la línea del tab seleccionado (elevador) ahora también se ve en la tarjeta de usuario cuando su tab está activo.
+--   · Perfil: se eliminó el dropdown de "Línea secundaria". La tarjeta y el encabezado muestran siempre: nombre, @usuario y "Executor: <detectado>".
+--   · Perfil: los toggles ya no muestran el botón de keybind. Toggle acepta ShowKeybind = false para ocultarlo en cualquier tab.
+--   · Modo anónimo: el nombre se tacha con "---", el usuario con "@---" y el ID de la información de cuenta con "---".
+-- Cambios V4.58:
+--   · Notificaciones: barra de duración en el borde inferior que se vacía (derecha -> izquierda) según el tiempo restante.
+--     Usa el color de acento del tema. Window:Notify({ ShowProgress = false }) para ocultarla en una notificación puntual.
+-- Cambios V4.57:
+--   · Selector de teclas (Toggle con Keybind y elemento Keybind, incluida la tecla de ocultar/mostrar de la ventana):
+--     al hacer clic, la tecla actual se desvanece rápido y aparecen 3 puntos que saltan uno cada 0.5 s;
+--     después esperan 1.5 s y repiten la animación sin fin hasta que se elige la tecla (la tecla entonces aparece con un fade).
+-- Cambios V4.56:
+--   · Curva de resize: ahora queda siempre pegada a la esquina inferior derecha de la ventana. Ya no se calcula con
+--     AbsolutePosition/AbsoluteSize (que podía dejarla ~60px más arriba, a la altura de la tarjeta de usuario);
+--     vive en un contenedor que copia Position/Size/AnchorPoint/UIScale de MainFrame y se ancla a su esquina (1,1).
+--   · Tab de Perfil: se ejecuta dentro de su propia función para no agotar el límite de 200 variables locales de CreateWindow.
+--   · Tarjeta de usuario y tab de Perfil: se crean solos al crear la ventana (ya no hace falta Config.User = { Enabled = true }).
+-- Cambios V4.55:
+--   · Todos los elementos con valor (Toggle, Slider, Dropdown, TextBox, ColorPicker, Keybind) aceptan Saveable = true/false
+--     (por defecto true). Con false no se guardan ni se cargan en las configs. En vivo: elemento.SetSaveable(false)
+--   · La tarjeta de usuario del sidebar ahora abre un tab "Perfil" con ajustes: modo anónimo, nombre personalizado,
+--     mostrar avatar, estilo (cabeza/busto/cuerpo) y forma del avatar, línea secundaria, copiar usuario/ID y restablecer.
+--     Se guardan en las configs. API: Window:OpenUserProfile() / Window:SetAnonymous(bool) / Window:GetUserProfile()
+--     (la tarjeta y el tab vienen activos por defecto; desactivar con CreateWindow({ User = false }) o { User = { ProfileTab = false } })
+--   · Colorpicker: "Restablecer color" vuelve al color predeterminado definido en el script (Default / Alpha del CreateColorPicker)
+--   · Colorpicker: el título ya no se corta cuando la ventana está al mínimo (la tarjeta se escala para entrar completa)
+--   · Curva de resize rediseñada (afuera de la esquina inferior derecha, siempre por encima de los modales)
+--   · Línea de emergencia en pantalla: aparece sola si la ventana queda atrapada fuera de la pantalla; arrastrar = mover, click = recentrar
+--     (Config.EmergencyLineAlways = true para mostrarla siempre)
+--   · Ventanas modales (colorpicker, confirmaciones, popups): ahora se puede seguir moviendo la ventana desde la barra
+--     superior y agrandarla/achicarla con la curva de la esquina inferior derecha mientras están abiertas
+--   · Colorpicker: el círculo del cuadro de color ahora queda exactamente donde está el cursor / el click
+--     (se corrigió el desfase vertical de ~36px de la barra superior de Roblox)
+-- Cambios V4.54:
+--   · Colorpicker: ventana más alta con botón "Restablecer color" (rojo oscuro) bajo la barra de vista previa
+--   · Colorpicker: botón "Ver todos los colores" bajo los colores rápidos (abre la lista de colores personalizados)
+--   · Colorpicker: el 8º color rápido ahora es un cuadrito gris con "+" que abre un selector para crear colores personalizados
+--   · Colores personalizados: se guardan en <Library>/<Folder>/custom_colors.json (con alpha) y se pueden borrar con la x
+--   · Animación de entrada de los elementos: ElementAnimationStep ahora es 0.02 s por defecto
+-- Cambios V4.53:
+--   · Ventana: aparición/desaparición nuevas (sube+crece+fade al abrir, baja+achica+fade al ocultar)
+--   · Al ejecutar, la ventana espera a que se arme toda la UI antes de animar (sin tirones)
+--   · El blur de fondo se desvanece junto con la ventana; recentrar ya no tiembla
+-- Cambios V4.52:
+--   · MultiTabs: el hover ya no frena ni desvía la pastilla/línea activa mientras se desliza
+--   · Animación de entrada: los dropdowns (y secciones) cerrados ya no dejan huecos; solo crecen al abrirlos
+-- Cambios V4.51:
+--   · Secciones del sidebar: abren/cierran más rápido (0.24 s) y los tabs bajan con un leve deslizamiento
+--   · Línea izquierda del tab activo: una sola línea "elevador" que viaja hasta el tab elegido
+--   · MultiTabs (ej. Configs./Themes): pastilla y línea activa que se deslizan, más pastilla de hover animada
+-- Cambios V4.50:
+--   · Los elementos de un tab aparecen uno cada 0.02 s (Config.ElementAnimationStep para cambiarlo)
+--   · CreateWindow({ WindowKeybind = Enum.KeyCode.RightShift }) -> tecla de ocultar/mostrar (también acepta "RightShift")
+--     Window:SetWindowKeybind(key) / Window:GetWindowKeybind() para cambiarla o leerla desde código
+--   · Tab "Config": selector de la tecla de ocultar/mostrar, que se guarda y se carga con cada config
+--   · Nuevo elemento: Tab:CreateKeybind({ Name, Flag, Default, Description, Callback })
 -- ==========================================
 
 local TweenService = game:GetService("TweenService")
@@ -25,7 +118,7 @@ local CardCornerRadius = 16
 local ButtonCornerRadius = 14
 
 -- ==========================================
--- TRADUCTION SYSTEM (ES / EN)
+-- SISTEMA DE TRADUCCIÓN INTEGRADO (ES / EN)
 -- ==========================================
 local Translations = {
 es = {
@@ -45,6 +138,7 @@ CreateConfigHeader = "Crear Config (%s)",
 ConfigNamePlaceholder = "Nombre de config...",
 Create = "Crear",
 SavedConfigs = "Configs guardadas",
+NoConfigsSaved = "No configs saved...",
 SaveSelectedConfig = "Guardar config seleccionada",
 LoadSelectedConfig = "Cargar config seleccionada",
 DeleteSelectedConfig = "Eliminar config seleccionada",
@@ -66,6 +160,7 @@ SubTabThemes = "Themes",
 CreateThemeHeader = "Crear Tema (%s)",
 ThemeNamePlaceholder = "Nombre del tema...",
 SavedThemes = "Temas guardados",
+NoThemesSaved = "No themes saved...",
 SetDefaultTheme = "Set as default theme",
 ResetTheme = "Restablecer tema",
 ThemeResetTitle = "Tema restablecido",
@@ -162,6 +257,7 @@ CreateConfigHeader = "Create Config (%s)",
 ConfigNamePlaceholder = "Config name...",
 Create = "Create",
 SavedConfigs = "Saved configs",
+NoConfigsSaved = "No configs saved...",
 SaveSelectedConfig = "Save selected config",
 LoadSelectedConfig = "Load selected config",
 DeleteSelectedConfig = "Delete selected config",
@@ -183,6 +279,7 @@ SubTabThemes = "Themes",
 CreateThemeHeader = "Create Theme (%s)",
 ThemeNamePlaceholder = "Theme name...",
 SavedThemes = "Saved themes",
+NoThemesSaved = "No themes saved...",
 SetDefaultTheme = "Set as default theme",
 ResetTheme = "Reset theme",
 ThemeResetTitle = "Theme reset",
@@ -2012,9 +2109,7 @@ local function ListSavedThemes(): { string }
 			end
 		end)
 	end
-	if not seen["elgato theme"] then
-		table.insert(names, 1, "elgato theme")
-	end
+	-- The base theme is not injected anymore: the list only contains themes saved on disk
 	return names
 end
 
@@ -6670,9 +6765,10 @@ do
 
 		local target, isHeader = ResolveTarget(btn)
 		-- La tarjeta de usuario está fuera del área del sidebar: con ella activa, la capa no recorta
-		local wantClip = not (UserCardRefs ~= nil and btn == UserCardRefs.Card)
-		if ElevatorLayer.ClipsDescendants ~= wantClip then
-			ElevatorLayer.ClipsDescendants = wantClip
+		-- (ClipsDescendants == false significa "sin recorte"; no se agrega otra variable local por el límite de 200)
+		local isCard = UserCardRefs ~= nil and btn == UserCardRefs.Card
+		if isCard and ElevatorLayer.ClipsDescendants then
+			ElevatorLayer.ClipsDescendants = false
 		end
 		local layerPos = ElevatorLayer.AbsolutePosition
 		-- las medidas absolutas vienen escaladas por el UIScale de la ventana (animación de abrir/cerrar)
@@ -6706,6 +6802,21 @@ do
 		local h = baseH + math.min(math.abs(velY) * 0.03, 24)
 		ElevatorLine.Size = UDim2.fromOffset(3, h)
 		ElevatorLine.Position = UDim2.fromOffset(math.floor(posX + 0.5), math.floor(posY - h * 0.5 + 0.5))
+
+		-- Al salir de la tarjeta de usuario la capa sigue sin recortar mientras la línea viaja hacia el sidebar.
+		-- Recién vuelve a recortar cuando la línea ya está toda adentro del área (no se nota el cambio) o llegó a su destino
+		-- (por si el tab quedó parcialmente fuera de vista por el scroll). Así no desaparece ni reaparece de golpe.
+		if not isCard and not ElevatorLayer.ClipsDescendants then
+			local layerSize = ElevatorLayer.AbsoluteSize / sc
+			local inside = posX >= 0
+				and posX + 3 <= layerSize.X
+				and posY - h * 0.5 >= 0
+				and posY + h * 0.5 <= layerSize.Y
+			local settled = posY == ty and posX == tx
+			if inside or settled then
+				ElevatorLayer.ClipsDescendants = true
+			end
+		end
 		ElevatorLine.Visible = true
 	end))
 end
@@ -8439,6 +8550,8 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 
 		local NoDefault = DropConfig.NoDefault == true
 		local PlaceholderText = tostring(DropConfig.Placeholder or Tr("SelectPlaceholder"))
+		-- Optional text shown in the header (and no arrow, nothing to open) while the dropdown has no options
+		local EmptyText: string? = DropConfig.EmptyText ~= nil and tostring(DropConfig.EmptyText) or nil
 		local SelectedSingle: any = nil
 		if not NoDefault then
 			SelectedSingle = DropConfig.Default or Options[1] or Tr("SelectPlaceholder")
@@ -8466,6 +8579,9 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		end
 
 		local function FormatSelectedHeader(): string
+			if EmptyText ~= nil and #Options == 0 then
+				return EmptyText
+			end
 			if IsMulti then
 				local list = GetMultiSelectedList()
 				if #list == 0 then
@@ -8486,6 +8602,14 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local optionH = 30
 		local closedH = 38
 		local openH = closedH + (#Options * (optionH + 4)) + 8
+
+		-- Arrow next to the header value; hidden while the dropdown is empty
+		local function ArrowSuffix(): string
+			if EmptyText ~= nil and #Options == 0 then
+				return ""
+			end
+			return isOpen and "  ^" or "  v"
+		end
 
 		local Wrapper = Instance.new("Frame")
 		Wrapper.Size = UDim2.new(1, 0, 0, closedH)
@@ -8528,7 +8652,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		ValueLbl.Size = UDim2.new(0.48, -12, 1, 0)
 		ValueLbl.Position = UDim2.new(0.50, 0, 0, 0)
 		ValueLbl.BackgroundTransparency = 1
-		ValueLbl.Text = FormatSelectedHeader() .. "  v"
+		ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
 		ValueLbl.TextColor3 = ThemeState.MutedText
 		ValueLbl.Font = Enum.Font.GothamMedium
 		ValueLbl.TextSize = 11
@@ -8586,7 +8710,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				SelectedSingle = opt
 			end
 
-			ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+			ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
 			RefreshOptionHighlights()
 
 			if fireCb then
@@ -8622,7 +8746,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				elseif not IsMulti then
 					SelectedSingle = newDefault
 				end
-				ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+				ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
 			end
 
 			for _, child in ipairs(OptionsHolder:GetChildren()) do
@@ -8678,16 +8802,31 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				end)
 			end
 
-			if isOpen then
+			-- Empty state: clear the selection, close the list and show the empty text in the header
+			local isEmptyState = EmptyText ~= nil and #Options == 0
+			if isEmptyState then
+				isOpen = false
+				SelectedSingle = nil
+				table.clear(SelectedMultiMap)
+			end
+			if EmptyText ~= nil then
+				ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
+			end
+
+			if isOpen or isEmptyState then
 				TweenService:Create(Wrapper, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-					Size = UDim2.new(1, 0, 0, openH),
+					Size = UDim2.new(1, 0, 0, isOpen and openH or closedH),
 				}):Play()
 			end
 		end
 
 		local function ToggleDropdown(forceState: boolean?)
+			if EmptyText ~= nil and #Options == 0 then
+				-- Nothing to open while empty
+				return
+			end
 			isOpen = (forceState ~= nil) and forceState or (not isOpen)
-			ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+			ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
 			TweenService:Create(Wrapper, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 				Size = UDim2.new(1, 0, 0, isOpen and openH or closedH),
 			}):Play()
@@ -8722,14 +8861,14 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 							SelectedMultiMap[tostring(k)] = true
 						end
 					end
-					ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+					ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
 					RefreshOptionHighlights()
 					if fireCb then
 						Callback(GetMultiSelectedList())
 					end
 				elseif not IsMulti then
 					SelectedSingle = v
-					ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+					ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
 					RefreshOptionHighlights()
 					if fireCb then
 						Callback(SelectedSingle)
@@ -9353,15 +9492,13 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 
 			local selectedConfigName: string? = nil
 			local savedCfgList = ListSavedConfigs()
-			if #savedCfgList == 0 then
-				savedCfgList = { DefaultConfigName }
-			end
 
 			local cfgDropdown = cfgSub:CreateDropdown({
 				Name = Tr("SavedConfigs"),
 				Options = savedCfgList,
 				NoDefault = true,
 				Placeholder = Tr("SelectOne"),
+				EmptyText = Tr("NoConfigsSaved"),
 				_IsSystemDropdown = true,
 				Callback = function(chosen)
 					selectedConfigName = SanitizeFileName(chosen, DefaultConfigName)
@@ -9371,7 +9508,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 			local function RefreshConfigDropdown(focusName: string?)
 				local updated = ListSavedConfigs()
 				if #updated == 0 then
-					updated = { DefaultConfigName }
+					selectedConfigName = nil
 				end
 				if focusName and focusName ~= "" then
 					selectedConfigName = SanitizeFileName(focusName, DefaultConfigName)
@@ -9528,6 +9665,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 				Options = savedThemeList,
 				NoDefault = true,
 				Placeholder = Tr("SelectOne"),
+				EmptyText = Tr("NoThemesSaved"),
 				_IsSystemDropdown = true,
 				Callback = function(chosen)
 					selectedThemeName = SanitizeFileName(chosen, "elgato theme")
@@ -9536,6 +9674,9 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 
 			local function RefreshThemeDropdown(focusName: string?)
 				local updated = ListSavedThemes()
+				if #updated == 0 then
+					selectedThemeName = nil
+				end
 				if focusName and focusName ~= "" then
 					selectedThemeName = SanitizeFileName(focusName, "elgato theme")
 				end
