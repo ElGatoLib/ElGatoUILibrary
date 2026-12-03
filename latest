@@ -1,99 +1,6 @@
--- ==========================================
--- ELGATO UI LIBRARY - V4.67 COMPLETA
--- Cambios V4.66:
---   · Línea "elevador" del tab activo: al pasar de la tarjeta de usuario (Perfil) a otro tab, la línea ya no desaparece
---     y reaparece desde el borde del sidebar. Ahora viaja visible todo el recorrido: la capa deja de recortar mientras
---     la línea sale de la tarjeta (que está fuera del sidebar) y vuelve a recortar recién cuando la línea entró del todo
---     al área del sidebar o llegó a su destino.
--- Cambios V4.65:
---   · Colorpicker: el botón "View all colors" ahora dice "View all personalizated colors" (inglés). Para que el texto entre,
---     el botón es más ancho (168 px) y "Restablecer / Reset color" un poco más angosto (240 px).
--- Cambios V4.64:
---   · Íconos lucide: se portó la lógica de WindUI. La carga es sincrónica (caché local -> descarga de Footagesus/Icons Main-v2
---     -> en Studio/sin writefile, RemoteFunction "GetIcons"), así que todos los íconos de lucide existen al crear la ventana
---     (antes la carga era asíncrona y solo se actualizaban los ~60 íconos incluidos de base).
---   · Se respeta el mapa Spritesheets del módulo (Image es una clave de ese mapa, no siempre un asset id).
---   · Lo agregado con AddIcons nunca se pisa; "pack:nombre" y rbxassetid:// siguen funcionando.
---   · Nuevo: ElGatoLib.Icon(nombre, pack) devuelve { spritesheet, { ImageRectSize, ImageRectPosition } } (como WindUI.Icon).
--- Cambios V4.63:
---   · Notificaciones: ahora tienen BlurUI. Cada tarjeta lleva un vidrio esmerilado detrás que cubre toda su altura
---     y llega hasta la línea del borde inferior (incluida la zona de la barra de duración). Sigue a la tarjeta mientras
---     aparece, se mueve o desaparece. Respeta Config.BlurUI (BlurUI = false en CreateWindow lo apaga en las notificaciones también)
---     y se puede apagar en una puntual con Window:Notify({ Blur = false }). Ajustes: NOTIF_BLUR_INSET / NOTIF_BLUR_CORNER.
--- Cambios V4.62:
---   · Colorpicker: los colores personalizados ahora se guardan en <Library>/PersonalizatedColors/PersonalizatedColors.json
---     (con alpha), fuera de la carpeta de configs. Se conservan aunque Config.Folder cambie y se comparten entre todos los folders.
---     Si existía el archivo viejo <Library>/<Folder>/custom_colors.json, sus colores se migran solos la primera vez.
--- Cambios V4.61:
---   · Perfil: nuevo toggle "Extreme anonymous mode" debajo del Modo anónimo. Mientras está activo reemplaza por "---"
---     tu nombre de usuario, tu nombre visible y tu ID en TODO el texto del juego: chat (también los mensajes de otras
---     personas que te nombren), lista de jugadores, menús de Roblox, GUIs del juego, carteles y nametags del workspace
---     y la propia librería. Al apagarlo se restauran los textos originales. Se guarda en las configs (Flag __UserExtremeAnonymous).
---     API: Window:SetExtremeAnonymous(bool). Config.User = { ExtremeAnonymous = true } para arrancar activo.
---   · Perfil: con Modo anónimo o Extreme anonymous mode activo, el avatar (tarjeta de usuario y encabezado del perfil)
---     pasa a ser un signo de pregunta "?" en vez de un avatar de Roblox. Lo mismo si apagás "Mostrar avatar".
--- Cambios V4.60:
---   · Notificaciones: la barra de duración ahora queda DENTRO de la tarjeta, debajo del contenido (texto).
---     Es una barra fina con bordes redondeados, con margen a los lados y abajo, y ya no toca el borde de la notificación.
---     La notificación crece 8 px de alto para alojarla. Con ShowProgress = false mantiene el alto original.
--- Cambios V4.59:
---   · Perfil: la línea del tab seleccionado (elevador) ahora también se ve en la tarjeta de usuario cuando su tab está activo.
---   · Perfil: se eliminó el dropdown de "Línea secundaria". La tarjeta y el encabezado muestran siempre: nombre, @usuario y "Executor: <detectado>".
---   · Perfil: los toggles ya no muestran el botón de keybind. Toggle acepta ShowKeybind = false para ocultarlo en cualquier tab.
---   · Modo anónimo: el nombre se tacha con "---", el usuario con "@---" y el ID de la información de cuenta con "---".
--- Cambios V4.58:
---   · Notificaciones: barra de duración en el borde inferior que se vacía (derecha -> izquierda) según el tiempo restante.
---     Usa el color de acento del tema. Window:Notify({ ShowProgress = false }) para ocultarla en una notificación puntual.
--- Cambios V4.57:
---   · Selector de teclas (Toggle con Keybind y elemento Keybind, incluida la tecla de ocultar/mostrar de la ventana):
---     al hacer clic, la tecla actual se desvanece rápido y aparecen 3 puntos que saltan uno cada 0.5 s;
---     después esperan 1.5 s y repiten la animación sin fin hasta que se elige la tecla (la tecla entonces aparece con un fade).
--- Cambios V4.56:
---   · Curva de resize: ahora queda siempre pegada a la esquina inferior derecha de la ventana. Ya no se calcula con
---     AbsolutePosition/AbsoluteSize (que podía dejarla ~60px más arriba, a la altura de la tarjeta de usuario);
---     vive en un contenedor que copia Position/Size/AnchorPoint/UIScale de MainFrame y se ancla a su esquina (1,1).
---   · Tab de Perfil: se ejecuta dentro de su propia función para no agotar el límite de 200 variables locales de CreateWindow.
---   · Tarjeta de usuario y tab de Perfil: se crean solos al crear la ventana (ya no hace falta Config.User = { Enabled = true }).
--- Cambios V4.55:
---   · Todos los elementos con valor (Toggle, Slider, Dropdown, TextBox, ColorPicker, Keybind) aceptan Saveable = true/false
---     (por defecto true). Con false no se guardan ni se cargan en las configs. En vivo: elemento.SetSaveable(false)
---   · La tarjeta de usuario del sidebar ahora abre un tab "Perfil" con ajustes: modo anónimo, nombre personalizado,
---     mostrar avatar, estilo (cabeza/busto/cuerpo) y forma del avatar, línea secundaria, copiar usuario/ID y restablecer.
---     Se guardan en las configs. API: Window:OpenUserProfile() / Window:SetAnonymous(bool) / Window:GetUserProfile()
---     (la tarjeta y el tab vienen activos por defecto; desactivar con CreateWindow({ User = false }) o { User = { ProfileTab = false } })
---   · Colorpicker: "Restablecer color" vuelve al color predeterminado definido en el script (Default / Alpha del CreateColorPicker)
---   · Colorpicker: el título ya no se corta cuando la ventana está al mínimo (la tarjeta se escala para entrar completa)
---   · Curva de resize rediseñada (afuera de la esquina inferior derecha, siempre por encima de los modales)
---   · Línea de emergencia en pantalla: aparece sola si la ventana queda atrapada fuera de la pantalla; arrastrar = mover, click = recentrar
---     (Config.EmergencyLineAlways = true para mostrarla siempre)
---   · Ventanas modales (colorpicker, confirmaciones, popups): ahora se puede seguir moviendo la ventana desde la barra
---     superior y agrandarla/achicarla con la curva de la esquina inferior derecha mientras están abiertas
---   · Colorpicker: el círculo del cuadro de color ahora queda exactamente donde está el cursor / el click
---     (se corrigió el desfase vertical de ~36px de la barra superior de Roblox)
--- Cambios V4.54:
---   · Colorpicker: ventana más alta con botón "Restablecer color" (rojo oscuro) bajo la barra de vista previa
---   · Colorpicker: botón "Ver todos los colores" bajo los colores rápidos (abre la lista de colores personalizados)
---   · Colorpicker: el 8º color rápido ahora es un cuadrito gris con "+" que abre un selector para crear colores personalizados
---   · Colores personalizados: se guardan en <Library>/<Folder>/custom_colors.json (con alpha) y se pueden borrar con la x
---   · Animación de entrada de los elementos: ElementAnimationStep ahora es 0.02 s por defecto
--- Cambios V4.53:
---   · Ventana: aparición/desaparición nuevas (sube+crece+fade al abrir, baja+achica+fade al ocultar)
---   · Al ejecutar, la ventana espera a que se arme toda la UI antes de animar (sin tirones)
---   · El blur de fondo se desvanece junto con la ventana; recentrar ya no tiembla
--- Cambios V4.52:
---   · MultiTabs: el hover ya no frena ni desvía la pastilla/línea activa mientras se desliza
---   · Animación de entrada: los dropdowns (y secciones) cerrados ya no dejan huecos; solo crecen al abrirlos
--- Cambios V4.51:
---   · Secciones del sidebar: abren/cierran más rápido (0.24 s) y los tabs bajan con un leve deslizamiento
---   · Línea izquierda del tab activo: una sola línea "elevador" que viaja hasta el tab elegido
---   · MultiTabs (ej. Configs./Themes): pastilla y línea activa que se deslizan, más pastilla de hover animada
--- Cambios V4.50:
---   · Los elementos de un tab aparecen uno cada 0.02 s (Config.ElementAnimationStep para cambiarlo)
---   · CreateWindow({ WindowKeybind = Enum.KeyCode.RightShift }) -> tecla de ocultar/mostrar (también acepta "RightShift")
---     Window:SetWindowKeybind(key) / Window:GetWindowKeybind() para cambiarla o leerla desde código
---   · Tab "Config": selector de la tecla de ocultar/mostrar, que se guarda y se carga con cada config
---   · Nuevo elemento: Tab:CreateKeybind({ Name, Flag, Default, Description, Callback })
--- ==========================================
+-- ==========================
+-- ELGATO UI LIBRARY - V4.69
+-- ==========================
 
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -110,7 +17,7 @@ local ElGatoLib = {}
 ElGatoLib.Name = "ElGatoUI"
 ElGatoLib.LoadAnimation = true
 ElGatoLib.ExecuteAnimation = nil
-ElGatoLib.Language = "auto" -- "es", "en" o "auto"
+ElGatoLib.Language = "auto" -- "es", "en" or "auto"
 
 local MainCornerRadius = 26
 local ContentCornerRadius = 20
@@ -118,7 +25,7 @@ local CardCornerRadius = 16
 local ButtonCornerRadius = 14
 
 -- ==========================================
--- SISTEMA DE TRADUCCIÓN INTEGRADO (ES / EN)
+-- INTEGRATED TRANSLATION SYSTEM (ES / EN)
 -- ==========================================
 local Translations = {
 es = {
@@ -381,7 +288,7 @@ return "en"
 end
 
 -- ==========================================
--- SISTEMA DE ICONOS (LUCIDE + 2D EXTRA)
+-- ICON SYSTEM (LUCIDE + 2D EXTRA)
 -- ==========================================
 type IconEntry = {
 Image: string,
@@ -578,10 +485,10 @@ end
 end
 end
 
--- Une los packs del módulo remoto (Footagesus/Icons Main-v2) con los de la librería, igual que WindUI:
---  · se conserva el mapa Spritesheets original (en esos packs "Image" es una clave de ese mapa, no siempre un asset id)
---  · lo agregado con AddIcons (Custom) nunca se pisa
---  · las tablas Icons/Spritesheets se completan en el lugar, así ElGatoLib.Icons sigue apuntando al pack lucide completo
+-- Merges the remote module's packs (Footagesus/Icons Main-v2) with the library's own, same as WindUI:
+--  · the original Spritesheets map is kept (in those packs "Image" is a key of that map, not always an asset id)
+--  · anything added with AddIcons (Custom) is never overwritten
+--  · the Icons/Spritesheets tables are completed in place, so ElGatoLib.Icons keeps pointing at the full lucide pack
 local function NormalizeWindUIIconsTable(rawMod: any)
 if type(rawMod) ~= "table" then
 return
@@ -632,7 +539,7 @@ end
 
 local ZERO_ICON_META = { ImageRectSize = Vector2.new(0, 0), ImageRectPosition = Vector2.new(0, 0) }
 
--- Spritesheet real de un ícono: Spritesheets[tostring(Image)] (como WindUI); si no está, Image ya es el asset
+-- Real spritesheet of an icon: Spritesheets[tostring(Image)] (like WindUI); if it is missing, Image is already the asset
 local function ResolveIconSheet(pack: any, image: any): string
 local key = tostring(image)
 local sheet = tostring((pack.Spritesheets and pack.Spritesheets[key]) or key)
@@ -642,8 +549,8 @@ end
 return sheet
 end
 
--- Misma lógica que Icon() de WindUI: "pack:nombre" o "nombre" (pack por defecto = lucide), rbxassetid directo,
--- y devuelve { spritesheet, { ImageRectSize, ImageRectPosition, Parts? } }
+-- Same logic as WindUI's Icon(): "pack:name" or "name" (default pack = lucide), direct rbxassetid,
+-- and returns { spritesheet, { ImageRectSize, ImageRectPosition, Parts? } }
 function IconSystem.GetIcon(iconInput: any, fallbackType: string?): { any }?
 if type(iconInput) ~= "string" or iconInput == "" then
 return nil
@@ -667,7 +574,7 @@ return { entry, ZERO_ICON_META }
 end
 end
 
--- Último recurso: el resolvedor del propio módulo remoto (por si algún pack no entró en la tabla de la librería)
+-- Last resort: the remote module's own resolver (in case a pack did not make it into the library's table)
 local remote: any = IconSystem.LoadedRemote
 if type(remote) == "table" and type(remote.Icon2) == "function" then
 local okRemote, res = pcall(remote.Icon2, iconInput, fallbackType, true)
@@ -749,7 +656,7 @@ return false
 end
 
 -- ==========================================
--- ICONOS VECTORIALES 2D DE LÍNEA (SIN EMOJIS)
+-- 2D LINE VECTOR ICONS (NO EMOJIS)
 -- ==========================================
 local function BuildLineVectorBadge(parent: Instance, badgeKind: string, strokeColor: Color3, zIdx: number): Frame
 local holder = Instance.new("Frame")
@@ -927,10 +834,10 @@ end
 end
 
 -- ==========================================
--- CARGA DE ICONOS LUCIDE (misma lógica que WindUI)
--- Executor con writefile: caché local -> descarga de Footagesus/Icons Main-v2 (se guarda en caché).
--- Studio o sin writefile: el servidor los entrega por la RemoteFunction "GetIcons" (ReplicatedStorage).
--- Es sincrónico, como en WindUI: cuando se crea la ventana ya están todos los íconos disponibles.
+-- LUCIDE ICON LOADING (same logic as WindUI)
+-- Executor with writefile: local cache -> download from Footagesus/Icons Main-v2 (saved to cache).
+-- Studio or no writefile: the server delivers them through the "GetIcons" RemoteFunction (ReplicatedStorage).
+-- It is synchronous, as in WindUI: by the time the window is created every icon is already available.
 -- ==========================================
 do
 local iconUrl = "https://raw.githubusercontent.com/Footagesus/Icons/main/Main-v2.lua"
@@ -940,7 +847,7 @@ local cacheFile = cacheDir .. "/lucide-main-v2.lua"
 local env = GetEnvTable()
 local loadStrFn = env.loadstring or loadstring
 
--- Ejecuta el código del módulo y lo acepta solo si trae packs de íconos
+-- Runs the module code and only accepts it if it ships icon packs
 local function ExecuteIconSource(code: any): any
 if type(code) ~= "string" or code == "" or type(loadStrFn) ~= "function" then
 return nil
@@ -963,7 +870,7 @@ isStudio = RunService:IsStudio()
 end)
 
 if not isStudio and type(env.writefile) == "function" then
--- 1) caché local
+-- 1) local cache
 if type(env.isfile) == "function" and type(env.readfile) == "function" then
 pcall(function()
 if env.isfile(cacheFile) then
@@ -972,7 +879,7 @@ end
 end)
 end
 
--- 2) descarga (y se guarda en caché si el módulo cargó bien)
+-- 2) download (and saved to cache if the module loaded correctly)
 if not mod then
 local fetched: any = nil
 pcall(function()
@@ -992,7 +899,7 @@ end
 end
 end
 
--- 3) Studio / sin writefile / falló lo anterior: los íconos los entrega el servidor
+-- 3) Studio / no writefile / the previous steps failed: the server delivers the icons
 if not mod then
 pcall(function()
 local getIcons = game:GetService("ReplicatedStorage"):WaitForChild("GetIcons", 3)
@@ -1368,25 +1275,25 @@ end,
 })
 
 -- ==========================================
--- ANIMACIÓN DE CAPTURA DE TECLA (se usa en todos los selectores de teclas)
--- Begin: la tecla actual se desvanece y aparecen 3 puntos que saltan de a uno (cada 0.5 s);
---        al terminar la tanda esperan 1.5 s y vuelven a empezar, sin fin, hasta que se llama a End.
--- End:   quita los puntos y deja la tecla invisible para que quien llama le ponga el texto nuevo;
---        en el siguiente frame la tecla aparece con un fade.
+-- KEY CAPTURE ANIMATION (used by every key selector)
+-- Begin: the current key fades out and 3 dots appear that jump one at a time (every 0.5 s);
+--        when a round ends they wait 1.5 s and start again, endlessly, until End is called.
+-- End:   removes the dots and leaves the key invisible so the caller can set the new text;
+--        on the next frame the key fades in.
 -- ==========================================
 local KeyCaptureBegin: (TextButton) -> ()
 local KeyCaptureEnd: (TextButton) -> ()
 
 do
-	local DOT_SIZE = 4 -- diámetro de cada punto
-	local DOT_GAP = 8 -- separación entre centros
-	local DOT_BASE_Y = 3 -- los puntos descansan un poco por debajo del centro (como un "...")
-	local JUMP_HEIGHT = 4 -- cuánto suben al saltar
-	local JUMP_TIME = 0.16 -- subida (y bajada) de cada salto
-	local DOT_STEP = 0.5 -- tiempo entre el salto de un punto y el siguiente
-	local DOT_PAUSE = 1.5 -- espera antes de repetir la tanda
-	local FADE_OUT = 0.12 -- desaparición de la tecla anterior
-	local FADE_IN = 0.16 -- aparición de la tecla nueva
+	local DOT_SIZE = 4 -- diameter of each dot
+	local DOT_GAP = 8 -- spacing between centers
+	local DOT_BASE_Y = 3 -- the dots rest slightly below the center (like a "...")
+	local JUMP_HEIGHT = 4 -- how high they rise when jumping
+	local JUMP_TIME = 0.16 -- rise (and fall) time of each jump
+	local DOT_STEP = 0.5 -- time between one dot's jump and the next
+	local DOT_PAUSE = 1.5 -- wait before repeating the round
+	local FADE_OUT = 0.12 -- fade-out of the previous key
+	local FADE_IN = 0.16 -- fade-in of the new key
 
 	local states: any = setmetatable({}, { __mode = "k" })
 
@@ -1417,7 +1324,7 @@ do
 			end
 		end
 		if btn.Parent then
-			-- quien llama cambia el texto justo después; el fade de entrada arranca en el siguiente frame
+			-- the caller changes the text right after; the fade-in starts on the next frame
 			btn.TextTransparency = 1
 			task.defer(function()
 				if btn.Parent then
@@ -1436,7 +1343,7 @@ do
 		local st = { alive = true, dots = {} }
 		states[btn] = st
 
-		-- 1) la tecla que había se desvanece rápido
+		-- 1) the existing key fades out quickly
 		TweenService:Create(btn, TweenInfo.new(FADE_OUT, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			TextTransparency = 1,
 		}):Play()
@@ -1447,7 +1354,7 @@ do
 				return
 			end
 
-			-- 2) aparecen los 3 puntos
+			-- 2) the 3 dots appear
 			local color = btn.TextColor3
 			local baseOf = {}
 			for i = 1, 3 do
@@ -1491,7 +1398,7 @@ do
 				end)
 			end
 
-			-- 3) salta uno cada 0.5 s, espera 1.5 s y repite hasta que se elija la tecla
+			-- 3) one jumps every 0.5 s, waits 1.5 s and repeats until a key is chosen
 			WaitAlive(st, 0.2)
 			while st.alive and btn.Parent do
 				for i = 1, 3 do
@@ -1503,7 +1410,7 @@ do
 						WaitAlive(st, DOT_STEP)
 					end
 				end
-				WaitAlive(st, JUMP_TIME * 2) -- termina el último salto
+				WaitAlive(st, JUMP_TIME * 2) -- the last jump ends
 				WaitAlive(st, DOT_PAUSE)
 			end
 		end)
@@ -1511,12 +1418,12 @@ do
 end
 
 -- ==========================================
--- ANONIMATO: avatar "?" + MODO ANÓNIMO EXTREMO
--- AnonKit.SetAvatar(imageLabel, url, hidden, color): si hidden, el avatar se reemplaza por un signo de pregunta.
--- AnonKit.CreateScrubber(replacement, extraRoots): reemplaza por `replacement` tu nombre, nombre visible e ID
---   en todo el texto (TextLabel / TextButton / TextBox) de CoreGui, PlayerGui, workspace y las raíces extra.
---   scrubber.SetEnabled(bool) / scrubber.Destroy(). Al apagarlo restaura los textos originales.
--- (Todo vive en una sola tabla para no gastar variables locales del chunk.)
+-- ANONYMITY: "?" avatar + EXTREME ANONYMOUS MODE
+-- AnonKit.SetAvatar(imageLabel, url, hidden, color): if hidden, the avatar is replaced by a question mark.
+-- AnonKit.CreateScrubber(replacement, extraRoots): replaces your username, display name and ID with `replacement`
+--   in all text (TextLabel / TextButton / TextBox) of CoreGui, PlayerGui, workspace and the extra roots.
+--   scrubber.SetEnabled(bool) / scrubber.Destroy(). Turning it off restores the original texts.
+-- (Everything lives in a single table so it does not use up the chunk's local variables.)
 -- ==========================================
 local AnonKit: any = {}
 
@@ -1573,7 +1480,7 @@ function AnonKit.CreateScrubber(replacement: string, extraRoots: { Instance }?)
 		return ch ~= "" and string.match(ch, "[%w_]") ~= nil
 	end
 
-	-- Nombre de usuario, nombre visible e ID del jugador local (el más largo primero)
+	-- Local player's username, display name and ID (longest first)
 	local function BuildNeedles()
 		local list: { any } = {}
 		local lp = Players.LocalPlayer
@@ -1620,7 +1527,7 @@ function AnonKit.CreateScrubber(replacement: string, extraRoots: { Instance }?)
 				if not a then
 					break
 				end
-				-- Solo cuenta si es una palabra completa (no reemplaza "Bob" dentro de "Bobby" ni dentro de un número más largo)
+				-- Only counts as a whole word (does not replace "Bob" inside "Bobby" or inside a longer number)
 				local okLeft = (not nd.wordStart) or a == 1 or not IsWordChar(string.sub(lower, a - 1, a - 1))
 				local okRight = (not nd.wordEnd) or b == total or not IsWordChar(string.sub(lower, b + 1, b + 1))
 				if okLeft and okRight then
@@ -1667,10 +1574,10 @@ function AnonKit.CreateScrubber(replacement: string, extraRoots: { Instance }?)
 			return
 		end
 		if cur == info.shown[prop] then
-			return -- es el texto ya reemplazado (lo escribimos nosotros)
+			return -- is the already replaced text (we wrote it)
 		end
 		if prop == "Text" and obj:IsA("TextBox") and (obj :: TextBox):IsFocused() then
-			info.orig[prop] = cur -- mientras escribís no se toca; se reemplaza al soltar el foco
+			info.orig[prop] = cur -- nothing is touched while typing; it is replaced when focus is lost
 			return
 		end
 		local scrubbed = Scrub(cur)
@@ -1874,9 +1781,9 @@ local BlurOffsetY = tonumber(Config.BlurOffsetY) or 0
 local WindowSize: UDim2 = typeof(Config.Size) == "UDim2" and Config.Size or UDim2.fromOffset(640, 450)
 local MinSizeVec: Vector2 = typeof(Config.MinSize) == "Vector2" and Config.MinSize or Vector2.new(560, 350)
 local MaxSizeVec: Vector2 = typeof(Config.MaxSize) == "Vector2" and Config.MaxSize or Vector2.new(850, 560)
--- Tecla para ocultar/mostrar la ventana.
--- Config.WindowKeybind acepta un Enum.KeyCode (Enum.KeyCode.K) o su nombre ("K").
--- Config.ToggleKey se sigue aceptando por compatibilidad con scripts viejos.
+-- Key to hide/show the window.
+-- Config.WindowKeybind accepts an Enum.KeyCode (Enum.KeyCode.K) or its name ("K").
+-- Config.ToggleKey is still accepted for compatibility with old scripts.
 local function ParseKeyCode(raw: any): Enum.KeyCode?
 	if typeof(raw) == "EnumItem" and raw.EnumType == Enum.KeyCode then
 		return raw
@@ -1892,14 +1799,14 @@ local function ParseKeyCode(raw: any): Enum.KeyCode?
 	return nil
 end
 local ToggleKey: Enum.KeyCode = ParseKeyCode(Config.WindowKeybind) or ParseKeyCode(Config.ToggleKey) or Enum.KeyCode.RightShift
--- Mientras se está eligiendo una tecla (keybind de toggle o de ventana), ningún atajo se dispara
+-- While a key is being chosen (toggle or window keybind), no shortcut fires
 local KeybindCaptureActive = false
 local IsResizable = Config.Resizable ~= false
 local SideBarWidth = tonumber(Config.SideBarWidth) or 168
 local ScrollBarEnabled = Config.ScrollBarEnabled ~= false
 local HideSearchBar = Config.HideSearchBar == true
--- Tarjeta de usuario + tab de Perfil: vienen creados por defecto, sin tocar Config.User.
--- Para desactivarlos: CreateWindow({ User = false }) o CreateWindow({ User = { Enabled = false } }).
+-- User card + Profile tab: created by default, no need to touch Config.User.
+-- To disable them: CreateWindow({ User = false }) or CreateWindow({ User = { Enabled = false } }).
 local UserConfig: any = {}
 if type(Config.User) == "table" then
 	for k, v in pairs(Config.User) do
@@ -1929,7 +1836,7 @@ elseif Config.LoadAnimation ~= nil then
 end
 
 -- ==========================================
--- RUTAS DE WORKSPACE (CONFIGS, THEMES, POPUPS)
+-- WORKSPACE PATHS (CONFIGS, THEMES, POPUPS)
 -- ==========================================
 local function GetBaseProjectPath(): string
 	return LibraryFolderName .. "/" .. ConfigFolderPath
@@ -2118,7 +2025,7 @@ EnsureFolder(GetConfigsRootPath())
 EnsureFolder(GetThemesRootPath())
 
 -- ==========================================
--- PALETA DE COLORES DINÁMICA (THEMES) + ALPHA
+-- DYNAMIC COLOR PALETTE (THEMES) + ALPHA
 -- ==========================================
 local DefaultPalette = {
 	WindowBg = ThemeName == "Light" and Color3.fromRGB(165, 168, 175) or Color3.fromRGB(36, 36, 40),
@@ -2153,9 +2060,9 @@ for k in pairs(ThemeRaw) do
 	ThemeAlphaState[k] = 1
 end
 
--- ALPHA REAL EN EL TEMA: al bajar el alpha de un color, se mezcla con el color que tiene "detrás".
--- (WindowBg, MinBtnBg y CloseBtnBg usan transparencia real, el resto se mezcla.)
--- ThemeRaw guarda los colores elegidos; ThemeState devuelve el color ya mezclado con su alpha.
+-- REAL ALPHA IN THE THEME: lowering a color's alpha blends it with the color "behind" it.
+-- (WindowBg, MinBtnBg and CloseBtnBg use real transparency, the rest are blended.)
+-- ThemeRaw stores the chosen colors; ThemeState returns the color already blended with its alpha.
 local ThemeAlphaBlendTarget: { [string]: string } = {
 	SidebarCard = "WindowBg",
 	ContentBg = "WindowBg",
@@ -2213,7 +2120,7 @@ local function ComputeAlphaTransparency(baseTransp: number, alphaVal: number?): 
 end
 
 -- ==========================================
--- CONTROL DE BLOQUEO DE HOVER CUANDO HAY MODAL / DROPDOWN ENCIMA
+-- HOVER LOCK WHEN A MODAL / DROPDOWN IS ON TOP
 -- ==========================================
 local PickerBackdrop: Frame? = nil
 local ConfirmOverlay: Frame? = nil
@@ -2247,7 +2154,7 @@ local function IsBlockedByOverlay(guiObj: GuiObject?): boolean
 	return false
 end
 
--- Se asigna más abajo (efecto de luz que sigue al cursor)
+-- Assigned further below (light effect that follows the cursor)
 local AttachCursorGlow: ((GuiObject, GuiObject) -> ())? = nil
 
 local function ApplyHoverBrighten(
@@ -2315,9 +2222,9 @@ ScreenGui.ResetOnSpawn = false
 ScreenGui.IgnoreGuiInset = true
 ScreenGui.Parent = ParentGui
 
--- Desfase entre la esquina (0,0) del ScreenGui y la esquina real del viewport.
--- Si el ScreenGui es más chico que el viewport (inset de la barra superior), las coordenadas
--- de la GUI no coinciden con las del mundo 3D / mouse; esto lo corrige.
+-- Offset between the ScreenGui's (0,0) corner and the real viewport corner.
+-- If the ScreenGui is smaller than the viewport (top bar inset), GUI coordinates
+-- do not match the 3D world / mouse ones; this corrects it.
 local function GetGuiOriginOffset(): Vector2
 	local cam = workspace.CurrentCamera
 	if not cam then
@@ -2332,11 +2239,11 @@ local function GetGuiOriginOffset(): Vector2
 end
 
 -- ==========================================
--- EFECTO "ALUMBRADO": una luz suave que sigue al cursor sobre todo lo clickeable
--- (botones, toggles, dropdowns, tabs, etc.). Se desactiva con Config.CursorGlow = false
+-- "GLOW" EFFECT: a soft light that follows the cursor over everything clickable
+-- (buttons, toggles, dropdowns, tabs, etc.). Disabled with Config.CursorGlow = false
 -- ==========================================
 do
-	local GLOW_PEAK_ALPHA_TRANSPARENCY = 0.86 -- 0 = blanco total, 1 = invisible
+	local GLOW_PEAK_ALPHA_TRANSPARENCY = 0.86 -- 0 = fully white, 1 = invisible
 	local GLOW_MIN_W = 70
 	local GLOW_MIN_H = 22
 
@@ -2441,7 +2348,7 @@ do
 			if IsBlockedByOverlay(clickable) then
 				return
 			end
-			-- no aplica a elementos muy chicos (switches, swatches, barras finas)
+			-- does not apply to very small elements (switches, swatches, thin bars)
 			local sz = target.AbsoluteSize
 			if sz.X < GLOW_MIN_W or sz.Y < GLOW_MIN_H then
 				return
@@ -2526,7 +2433,7 @@ NotifLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 NotifLayout.Parent = NotifHolder
 
 -- ==========================================
--- MAINFRAME + BORDE CON SOMBRA + ANIMACIONES
+-- MAINFRAME + SHADOW BORDER + ANIMATIONS
 -- ==========================================
 local targetW = math.clamp(WindowSize.X.Offset, MinSizeVec.X, MaxSizeVec.X)
 local targetH = math.clamp(WindowSize.Y.Offset, MinSizeVec.Y, MaxSizeVec.Y)
@@ -2606,8 +2513,8 @@ BindTheme(function()
 end)
 
 -- ==========================================
--- BLUR UI: vidrio esmerilado detrás del MainFrame
--- (partes de vidrio pegadas a la cámara + DepthOfField; solo desenfoca el área de la ventana)
+-- BLUR UI: frosted glass behind the MainFrame
+-- (glass parts attached to the camera + DepthOfField; only blurs the window area)
 -- ==========================================
 if EnableBlurUI then
 	pcall(function()
@@ -2675,11 +2582,11 @@ if EnableBlurUI then
 				return
 			end
 
-			-- 0 = ventana invisible, 1 = totalmente visible: el blur acompaña el fade en vez de prenderse de golpe
+			-- 0 = window invisible, 1 = fully visible: the blur follows the fade instead of switching on abruptly
 			local visAmount = math.clamp((1 - MainFrame.GroupTransparency) / math.max(0.05, 1 - rawTransparency), 0, 1)
 			local shouldShow = ScreenGui.Enabled and MainFrame.Visible and visAmount > 0.02
-			-- Corrección vertical: si el ScreenGui ya está desplazado respecto al viewport se usa ese desfase;
-			-- si no, se usa el inset de la barra superior de Roblox (el blur salía corrido hacia arriba).
+			-- Vertical correction: if the ScreenGui is already offset from the viewport that offset is used;
+			-- otherwise Roblox's top bar inset is used (the blur used to come out shifted upward).
 			local originOff = GetGuiOriginOffset()
 			local insetY = originOff.Y
 			if insetY <= 0 then
@@ -2706,9 +2613,9 @@ if EnableBlurUI then
 
 			local look = cam.CFrame.LookVector
 			local planeOrigin = cam.CFrame.Position + look * (0.05 - cam.NearPlaneZ)
-			-- 3 rectángulos (centro + 2 laterales) para respetar las esquinas redondeadas
-			-- El blur cubre TODO el fondo del MainFrame (de arriba a abajo), un poco hacia adentro
-			-- para que no se vea por fuera. Centro + 2 laterales para respetar las esquinas redondeadas.
+			-- 3 rectangles (center + 2 sides) to respect the rounded corners
+			-- The blur covers the WHOLE MainFrame background (top to bottom), slightly inset
+			-- so it does not show outside. Center + 2 sides to respect the rounded corners.
 			local scale = MainScale.Scale
 			local m = 3 * scale
 			local x0 = abs.X + m
@@ -2750,22 +2657,22 @@ end
 
 local visibilityAnimToken = 0
 local isHidden = false
--- Posición a la que el SoftDrag lleva la ventana (la usan arrastre, recentrar y las animaciones)
+-- Position the SoftDrag moves the window to (used by dragging, recentering and the animations)
 local softTargetPos: UDim2 = centeredPos
 
 -- ==========================================
--- APARICIÓN / DESAPARICIÓN DE LA VENTANA
--- Aparecer: sube 16 px, crece de 0.94 a 1 y se vuelve opaca (Quint Out, frena muy suave).
--- Desaparecer: baja 10 px, se achica a 0.95 y se desvanece rápido (Quad In).
--- El movimiento lo hace el SoftDrag (softTargetPos): nunca hay dos sistemas moviendo la posición a la vez.
--- Si se interrumpe una animación con la otra, continúa desde donde estaba (sin saltos).
+-- WINDOW SHOW / HIDE
+-- Show: rises 16 px, grows from 0.94 to 1 and becomes opaque (Quint Out, very soft stop).
+-- Hide: drops 10 px, shrinks to 0.95 and fades out quickly (Quad In).
+-- The SoftDrag does the movement (softTargetPos): two systems never move the position at once.
+-- If an animation is interrupted by the other, it continues from where it was (no jumps).
 -- ==========================================
 local OPEN_INFO = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local HIDE_INFO = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 local OPEN_SLIDE_PX = 16
 local HIDE_SLIDE_PX = 10
 local visibilityTweens: { Tween } = {}
-local hideRestPos: UDim2? = nil -- dónde "vive" la ventana mientras baja al ocultarse
+local hideRestPos: UDim2? = nil -- where the window "lives" while it drops on hiding
 
 local function OffsetY(pos: UDim2, dy: number): UDim2
 	return UDim2.new(pos.X.Scale, pos.X.Offset, pos.Y.Scale, pos.Y.Offset + dy)
@@ -2785,14 +2692,14 @@ local function PlayWindowOpenAnimation()
 	visibilityAnimToken += 1
 	local myToken = visibilityAnimToken
 
-	-- Si se estaba ocultando, vuelve a su lugar real
+	-- If it was hiding, it returns to its real place
 	if hideRestPos then
 		softTargetPos = hideRestPos
 		hideRestPos = nil
 	end
 
 	if not MainFrame.Visible then
-		-- arranca un poco más abajo, más chica y transparente
+		-- starts a bit lower, smaller and transparent
 		MainFrame.Position = OffsetY(softTargetPos, OPEN_SLIDE_PX)
 		MainFrame.GroupTransparency = 1
 		MainScale.Scale = 0.94
@@ -2842,7 +2749,7 @@ local function PlayWindowHideAnimation()
 			return
 		end
 		MainFrame.Visible = false
-		-- deja la ventana en su lugar real para la próxima vez que aparezca
+		-- leaves the window at its real place for the next time it appears
 		if hideRestPos then
 			softTargetPos = hideRestPos
 			MainFrame.Position = hideRestPos
@@ -2851,9 +2758,9 @@ local function PlayWindowHideAnimation()
 	end)
 end
 
--- Primera aparición: se espera a que el script termine de armar la UI (tabs, elementos, íconos)
--- para que la animación no se trabe mientras se crean cientos de instancias.
--- Abre cuando pasan 0.12 s sin que se agregue nada nuevo (máximo 2.5 s de espera).
+-- First show: wait until the script finishes building the UI (tabs, elements, icons)
+-- so the animation does not stutter while hundreds of instances are created.
+-- Opens after 0.12 s pass with nothing new added (2.5 s maximum wait).
 MainFrame.Visible = false
 task.spawn(function()
 	local lastAdd = os.clock()
@@ -2867,21 +2774,21 @@ task.spawn(function()
 	end
 	addConn:Disconnect()
 	if MainFrame.Parent and not isHidden then
-		-- un frame más para que el layout quede calculado antes de mostrar
+		-- one more frame so the layout is computed before showing
 		RunService.RenderStepped:Wait()
 		PlayWindowOpenAnimation()
 	end
 end)
 
 -- ==========================================
--- MODAL COLORPICKER (CON ALPHA REAL APLICADO)
+-- COLORPICKER MODAL (WITH REAL ALPHA APPLIED)
 -- ==========================================
 local OpenColorPickerModal: ((string, Color3, number, ((Color3, number) -> ())?, Color3?, number?) -> ())? = nil
 
 do
 	local PICKER_W = 456
-	local PICKER_H = 384 -- alto del selector simple (el de crear colores personalizados)
-	local MAIN_EXTRA_H = 36 -- alto extra del selector principal (botones Restablecer / Ver todos)
+	local PICKER_H = 384 -- height of the simple picker (the one that creates custom colors)
+	local MAIN_EXTRA_H = 36 -- extra height of the main picker (Reset / View all buttons)
 	local FIELD_BG = Color3.fromRGB(40, 40, 46)
 	local FIELD_STROKE = Color3.fromRGB(66, 68, 80)
 	local MUTED = Color3.fromRGB(150, 152, 164)
@@ -2918,13 +2825,13 @@ do
 	end
 
 	-- ==========================================
-	-- COLORES PERSONALIZADOS (se guardan en el workspace, con alpha)
+	-- CUSTOM COLORS (saved in the workspace, with alpha)
 	-- ==========================================
 	local CustomColors: { { Color: Color3, Alpha: number } } = {}
 	local MAX_CUSTOM_COLORS = 120
 
-	-- Los colores personalizados viven en <Library>/PersonalizatedColors/PersonalizatedColors.json,
-	-- fuera de la carpeta de configs: no dependen de Config.Folder, así que se conservan aunque ese folder cambie.
+	-- Custom colors live in <Library>/PersonalizatedColors/PersonalizatedColors.json,
+	-- outside the configs folder: they do not depend on Config.Folder, so they are kept even if that folder changes.
 	local function GetCustomColorsFolder(): string
 		return LibraryFolderName .. "/PersonalizatedColors"
 	end
@@ -2933,7 +2840,7 @@ do
 		return GetCustomColorsFolder() .. "/PersonalizatedColors.json"
 	end
 
-	-- Ruta vieja (V4.54 - V4.61): solo se usa una vez para migrar los colores ya guardados
+	-- Old path (V4.54 - V4.61): only used once to migrate the colors already saved
 	local function GetLegacyCustomColorsPath(): string
 		return GetBaseProjectPath() .. "/custom_colors.json"
 	end
@@ -2958,7 +2865,7 @@ do
 		local stored = ReadStoredColors(GetCustomColorsPath())
 		local migrated = false
 		if not stored then
-			-- Primera vez con la ruta nueva: se traen los colores de la ruta vieja (si existía)
+			-- First time with the new path: colors are brought over from the old path (if it existed)
 			stored = ReadStoredColors(GetLegacyCustomColorsPath())
 			migrated = stored ~= nil
 		end
@@ -2984,7 +2891,7 @@ do
 		local hex = ColorToHex(col)
 		for _, entry in ipairs(CustomColors) do
 			if ColorToHex(entry.Color) == hex and math.abs(entry.Alpha - a) < 0.005 then
-				return -- ya existe
+				return -- already exists
 			end
 		end
 		CustomColors[#CustomColors + 1] = { Color = col, Alpha = a }
@@ -2994,7 +2901,7 @@ do
 		SaveCustomColors()
 	end
 
-	-- Pila de ventanas abiertas: solo la de arriba responde al teclado (Esc, Enter, Ctrl+Z...)
+	-- Stack of open windows: only the top one responds to the keyboard (Esc, Enter, Ctrl+Z...)
 	local PickerStack: { any } = {}
 	local function PopPicker(tok: any)
 		for i = #PickerStack, 1, -1 do
@@ -3012,7 +2919,7 @@ do
 	end
 
 	-- ==========================================
-	-- VENTANA "VER TODOS LOS COLORES" (lista de colores personalizados)
+	-- "VIEW ALL COLORS" WINDOW (list of custom colors)
 	-- ==========================================
 	local function BuildAllColorsWindow(zBase: number, parentFrame: Instance, onPick: (Color3, number) -> ())
 		local function Z(n: number): number
@@ -3296,8 +3203,8 @@ do
 	end
 
 	-- ==========================================
-	-- Selector de color (se construye 2 veces: el principal y el de "crear color personalizado")
-	-- opts: IsMain, Z (desfase de ZIndex), Parent, ApplyTextKey, OnPlus, OnViewAll
+	-- Color picker (built twice: the main one and the "create custom color" one)
+	-- opts: IsMain, Z (ZIndex offset), Parent, ApplyTextKey, OnPlus, OnViewAll
 	-- ==========================================
 	local function BuildPicker(opts: any): any
 		local IS_MAIN = opts.IsMain == true
@@ -3313,7 +3220,7 @@ do
 		local APPLY_W = IS_MAIN and 210 or 264
 		local pickerToken = {}
 
-		-- Fondo oscuro (clic afuera = cancelar)
+		-- Dark backdrop (click outside = cancel)
 		local backdrop = Instance.new("Frame")
 		backdrop.Name = IS_MAIN and "ColorPickerBackdrop" or "CustomColorPickerBackdrop"
 		backdrop.Size = UDim2.new(1, 0, 1, 0)
@@ -3356,7 +3263,7 @@ do
 		local pickerScale = Instance.new("UIScale")
 		pickerScale.Parent = PickerCard
 
-		-- Encabezado
+		-- Header
 		local pTitle = Instance.new("TextLabel")
 		pTitle.Size = UDim2.new(1, -70, 0, 24)
 		pTitle.Position = UDim2.new(0, 18, 0, 11)
@@ -3393,18 +3300,18 @@ do
 		headerLine.ZIndex = Z(67)
 		headerLine.Parent = PickerCard
 
-		-- Estado
+		-- State
 		local hueVal = 0.3333
 		local satVal = 1
 		local valVal = 1
 		local alphaVal = 1
 		local initialColor = Color3.fromRGB(0, 255, 0)
 		local initialAlpha = 1
-		local defaultColor = initialColor -- color predeterminado que le asigna el script (botón "Restablecer color")
+		local defaultColor = initialColor -- default color assigned by the script ("Reset color" button)
 		local defaultAlpha = 1
 		local onApplyCallback: ((Color3, number) -> ())? = nil
 
-		-- Cuadro Saturación / Brillo
+		-- Saturation / Brightness square
 		local svBox = Instance.new("TextButton")
 		svBox.Size = UDim2.new(0, 288, 0, 160)
 		svBox.Position = UDim2.new(0, 16, 0, 56)
@@ -3462,7 +3369,7 @@ do
 		local svDot = MakeKnob(svBox)
 		svDot.Position = UDim2.new(1, -8, 0, -8)
 
-		-- Sliders horizontales (Hue y Alpha)
+		-- Horizontal sliders (Hue and Alpha)
 		local function MakeSliderHit(yPos: number): TextButton
 			local hit = Instance.new("TextButton")
 			hit.Size = UDim2.new(0, 288, 0, 20)
@@ -3515,7 +3422,7 @@ do
 		alphaGrad.Parent = alphaFill
 		local alphaKnob = MakeKnob(alphaHit)
 
-		-- Barra única de vista previa (color nuevo)
+		-- Single preview bar (new color)
 		local previewChecker = Instance.new("Frame")
 		previewChecker.Size = UDim2.new(0, 288, 0, 26)
 		previewChecker.Position = UDim2.new(0, 16, 0, 282)
@@ -3546,7 +3453,7 @@ do
 		previewLbl.ZIndex = Z(68)
 		previewLbl.Parent = previewSwatch
 
-		-- Campos (columna derecha)
+		-- Fields (right column)
 		local function MakeField(labelStr: string, yPos: number): TextBox
 			local box = Instance.new("Frame")
 			box.Size = UDim2.new(0, 120, 0, 28)
@@ -3598,7 +3505,7 @@ do
 		local blueInput = MakeField("B", 155)
 		local alphaInput = MakeField("A", 188)
 
-		-- Botones Deshacer / Rehacer
+		-- Undo / Redo buttons
 		local function MakeSmallBtn(text: string, xPos: number): TextButton
 			local b = Instance.new("TextButton")
 			b.Size = UDim2.new(0, 56, 0, 26)
@@ -3621,7 +3528,7 @@ do
 		local undoBtn = MakeSmallBtn(Tr("ColorUndo"), 320)
 		local redoBtn = MakeSmallBtn(Tr("ColorRedo"), 384)
 
-		-- Colores rápidos (en el selector principal el 8º es el cuadrito gris "+")
+		-- Quick colors (in the main picker the 8th is the gray "+" square)
 		local presetColors = {
 			Color3.fromRGB(240, 70, 70),
 			Color3.fromRGB(245, 150, 60),
@@ -3663,7 +3570,7 @@ do
 			end
 		end
 
-		-- Botones extra (solo selector principal): Restablecer (rojo oscuro) y Ver todos los colores (gris)
+		-- Extra buttons (main picker only): Reset (dark red) and View all colors (gray)
 		local resetBtn: TextButton? = nil
 		local viewAllBtn: TextButton? = nil
 		local RESET_BG = Color3.fromRGB(52, 18, 22)
@@ -3764,7 +3671,7 @@ do
 		hintLbl.Parent = PickerCard
 
 		-- ==========================
-		-- Lógica de color
+		-- Color logic
 		-- ==========================
 		local function SetFromColor(c: Color3)
 			local h, s, v = Color3.toHSV(c)
@@ -3831,7 +3738,7 @@ do
 		end
 
 		-- ==========================
-		-- Historial (Ctrl+Z / Ctrl+Y)
+		-- History (Ctrl+Z / Ctrl+Y)
 		-- ==========================
 		local undoStack: { any } = {}
 		local redoStack: { any } = {}
@@ -3906,7 +3813,7 @@ do
 		end
 
 		-- ==========================
-		-- Campos de texto
+		-- Text fields
 		-- ==========================
 		hexInput.FocusLost:Connect(function()
 			local before = Snapshot()
@@ -3927,7 +3834,7 @@ do
 		end
 
 		-- ==========================
-		-- Arrastre (SV, Hue, Alpha)
+		-- Dragging (SV, Hue, Alpha)
 		-- ==========================
 		local dragMode: string? = nil
 		local dragBefore: any = nil
@@ -3953,10 +3860,10 @@ do
 			end
 		end
 
-		-- Desfase real entre el mouse (GetMouseLocation) y las coordenadas de la GUI.
-		-- Si el ScreenGui no está desplazado respecto al viewport (originOff.Y <= 0) pero la GUI
-		-- igual queda debajo de la barra superior de Roblox, se usa el inset de esa barra
-		-- (misma regla que usa el blur). Antes eso faltaba y el círculo quedaba ~36px más abajo del cursor.
+		-- Real offset between the mouse (GetMouseLocation) and the GUI coordinates.
+		-- If the ScreenGui is not offset from the viewport (originOff.Y <= 0) but the GUI
+		-- still sits below Roblox's top bar, that bar's inset is used
+		-- (same rule the blur uses). That was missing before, so the circle ended up ~36px below the cursor.
 		local function GetPointerOffset(): Vector2
 			local off = GetGuiOriginOffset()
 			local offY = off.Y
@@ -4023,7 +3930,7 @@ do
 		end))
 
 		-- ==========================
-		-- Cerrar / abrir
+		-- Close / open
 		-- ==========================
 		local closing = false
 		local function CloseColorPickerModal(applied: boolean)
@@ -4059,7 +3966,7 @@ do
 		closeXBtn.MouseButton1Click:Connect(function()
 			CloseColorPickerModal(false)
 		end)
-		-- Clic en el fondo oscuro = Cancelar
+		-- Click on the dark backdrop = Cancel
 		blockerBtn.MouseButton1Click:Connect(function()
 			CloseColorPickerModal(false)
 		end)
@@ -4067,7 +3974,7 @@ do
 			CloseColorPickerModal(true)
 		end)
 
-		-- Atajos de teclado: Ctrl+Z deshacer, Ctrl+Y / Ctrl+Shift+Z rehacer, Enter aplicar, Esc cancelar
+		-- Keyboard shortcuts: Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo, Enter apply, Esc cancel
 		TrackConn(UserInputService.InputBegan:Connect(function(inp)
 			if not backdrop.Visible or closing or not IsTopPicker(pickerToken) then
 				return
@@ -4095,8 +4002,8 @@ do
 			end
 		end))
 
-		-- Escala la tarjeta para que SIEMPRE entre completa en la ventana (antes el mínimo era 0.6 y, con la
-		-- ventana al mínimo, se cortaba la parte de arriba y desaparecía el título)
+		-- Scales the card so it ALWAYS fits fully in the window (the minimum used to be 0.6 and, with the
+		-- window at its minimum, the top got cut off and the title disappeared)
 		local function UpdatePickerScale()
 			local availW = MainFrame.AbsoluteSize.X / math.max(MainScale.Scale, 0.01) - 24
 			local availH = MainFrame.AbsoluteSize.Y / math.max(MainScale.Scale, 0.01) - 24
@@ -4125,7 +4032,7 @@ do
 			hueVal, satVal, valVal = h, s, v
 			SyncPickerUI(false)
 
-			-- Ajustar el tamaño si la ventana es pequeña (y seguir ajustándolo si se agranda/achica con el modal abierto)
+			-- Adjust the size if the window is small (and keep adjusting it if it grows/shrinks while the modal is open)
 			UpdatePickerScale()
 
 			closing = false
@@ -4144,7 +4051,7 @@ do
 		UpdateHistoryButtons()
 
 		-- ==========================
-		-- Botones nuevos: Restablecer / "+" / Ver todos los colores
+		-- New buttons: Reset / "+" / View all colors
 		-- ==========================
 		if resetBtn then
 			resetBtn.MouseButton1Click:Connect(function()
@@ -4169,7 +4076,7 @@ do
 			end)
 		end
 
-		-- Aplica un color desde afuera (por ejemplo al elegir uno de "Ver todos los colores")
+		-- Applies a color from outside (for example when picking one from "View all colors")
 		local function ApplyExternalColor(c: Color3, a: number)
 			local before = Snapshot()
 			SetFromColor(c)
@@ -4178,7 +4085,7 @@ do
 			CommitChange(before)
 		end
 
-		-- Aviso corto en el botón "Ver todos los colores" cuando se guarda un color nuevo
+		-- Short notice on the "View all colors" button when a new color is saved
 		local flashToken = 0
 		local function FlashSaved()
 			local vb = viewAllBtn
@@ -4205,7 +4112,7 @@ do
 		}
 	end
 
-	-- Armado: principal -> selector "crear color personalizado" -> ventana "ver todos"
+	-- Assembly: main -> "create custom color" picker -> "view all" window
 	local mainPicker: any = nil
 	local customPicker: any = nil
 	local allColorsWindow: any = nil
@@ -4247,7 +4154,7 @@ do
 end
 
 -- ==========================================
--- BARRA DE TÍTULO Y BARRA DE CONTROLES
+-- TITLE BAR AND CONTROLS BAR
 -- ==========================================
 local controlsWidth = HideSearchBar and 74 or 228
 local barGap = 8
@@ -4420,7 +4327,7 @@ BindTheme(function()
 end)
 
 -- ==========================================
--- SEARCHBAR CON LUPA + SLIDERS NUMÉRICOS
+-- SEARCHBAR WITH MAGNIFIER + NUMERIC SLIDERS
 -- ==========================================
 local SearchableElements: { any } = {}
 local ToggleControllers: { any } = {}
@@ -4926,7 +4833,7 @@ BodyContainer.Parent = MainFrame
 local dragInput: InputObject? = nil
 local dragStart = Vector3.zero
 local startPos = centeredPos
--- (softTargetPos se declara más arriba, junto a las animaciones de la ventana)
+-- (softTargetPos is declared further up, next to the window animations)
 local softSpeed = 8.5
 
 local function BindSoftDragSurface(surface: GuiObject)
@@ -4984,9 +4891,9 @@ TrackConn(RunService.RenderStepped:Connect(function(dt)
 end))
 
 local showUserCard = type(UserConfig) == "table" and UserConfig.Enabled == true
-local UserCardRefs: any = nil -- referencias a la tarjeta de usuario (las usa el tab de perfil)
-local OpenUserProfileTab: (() -> ())? = nil -- se asigna más abajo
-local UserProfileEntry: any = nil -- entrada de tab del perfil (para resaltar la tarjeta cuando está activa)
+local UserCardRefs: any = nil -- references to the user card (used by the profile tab)
+local OpenUserProfileTab: (() -> ())? = nil -- assigned further below
+local UserProfileEntry: any = nil -- profile tab entry (to highlight the card when it is active)
 local userCardHeight = showUserCard and 56 or 0
 local sidebarBottomMargin = showUserCard and (userCardHeight + 24) or 16
 
@@ -5139,7 +5046,7 @@ BindTheme(function()
 end)
 
 -- ==========================================
--- MODAL DE CONFIRMACIÓN DE CIERRE
+-- CLOSE CONFIRMATION MODAL
 -- ==========================================
 local cOverlay = Instance.new("Frame")
 cOverlay.Name = "ConfirmCloseOverlay"
@@ -5274,7 +5181,7 @@ CancelCloseBtn.MouseButton1Click:Connect(function()
 	HideConfirmModal(nil)
 end)
 
--- Clic en el fondo oscuro = Cancelar
+-- Click on the dark backdrop = Cancel
 local confirmOutsideBtn = Instance.new("TextButton")
 confirmOutsideBtn.Name = "ConfirmClickOutside"
 confirmOutsideBtn.Size = UDim2.new(1, 0, 1, 0)
@@ -5302,7 +5209,7 @@ AcceptCloseBtn.MouseButton1Click:Connect(function()
 end)
 
 -- ==========================================
--- POPUPS CON CHECKBOX "DON'T SHOW THIS AGAIN"
+-- POPUPS WITH "DON'T SHOW THIS AGAIN" CHECKBOX
 -- ==========================================
 local DismissedPopupsMap: { [string]: boolean } = {}
 do
@@ -5537,7 +5444,7 @@ PopupCancelBtn.MouseButton1Click:Connect(function()
 	ClosePopupModal(false)
 end)
 
--- Clic en el fondo oscuro = Cancelar
+-- Click on the dark backdrop = Cancel
 local popupOutsideBtn = Instance.new("TextButton")
 popupOutsideBtn.Name = "PopupClickOutside"
 popupOutsideBtn.Size = UDim2.new(1, 0, 1, 0)
@@ -5612,8 +5519,8 @@ local function ShowPopupModal(PopConfig: any)
 end
 
 -- ==========================================
--- BLOQUEO DE SCROLL MIENTRAS HAY UNA VENTANA ABIERTA
--- (color picker, confirmación de cierre, popups)
+-- SCROLL LOCK WHILE A WINDOW IS OPEN
+-- (color picker, close confirmation, popups)
 -- ==========================================
 local ScrollLockedFrames: { ScrollingFrame } = {}
 local scrollLockActive = false
@@ -5656,7 +5563,7 @@ for _, overlay in ipairs({ PickerBackdrop, ConfirmOverlay, PopupOverlay }) do
 end
 
 -- ==========================================
--- LÍNEA INFERIOR (MOVER + RECENTRAR)
+-- BOTTOM LINE (MOVE + RECENTER)
 -- ==========================================
 local BottomBarBaseColor = Color3.fromRGB(112, 114, 122)
 local BottomBarHoverColor = BrightenColor(BottomBarBaseColor, 0.24)
@@ -5723,7 +5630,7 @@ local function RecenterWindowSmooth()
 		MainFrame.Visible = true
 	end
 	SyncSplitBarsAndBottomLine(w, true)
-	-- solo el SoftDrag mueve la posición (antes un Tween peleaba con él y temblaba)
+	-- only the SoftDrag moves the position (a Tween used to fight it and cause jitter)
 	softTargetPos = targetCenterPos
 end
 
@@ -5790,9 +5697,9 @@ TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end))
 
 -- ==========================================
--- MOVER / REDIMENSIONAR CON UNA VENTANA MODAL ABIERTA
--- Los fondos oscuros (colorpicker, confirmación, popups) tapan la barra superior y la esquina de resize.
--- Se crean "proxies" transparentes por encima del modal que solo existen mientras hay un modal visible.
+-- MOVE / RESIZE WITH A MODAL WINDOW OPEN
+-- The dark backdrops (colorpicker, confirmation, popups) cover the top bar and the resize corner.
+-- Transparent "proxies" are created above the modal and only exist while a modal is visible.
 -- ==========================================
 local ModalPassThroughProxies: { GuiObject } = {}
 
@@ -5828,17 +5735,17 @@ MakeModalDragProxy(Topbar, "TopbarModalDragProxy")
 MakeModalDragProxy(TopControlsBar, "TopControlsModalDragProxy")
 
 -- ==========================================
--- RESIZE INFERIOR DERECHO (RESPETANDO MINSIZE / MAXSIZE)
+-- BOTTOM-RIGHT RESIZE (RESPECTING MINSIZE / MAXSIZE)
 -- ==========================================
 if IsResizable then
-	-- Curva de resize FUERA de la esquina inferior derecha (una "L" redondeada con puntas redondas).
-	-- Vive en el ScreenGui (no dentro de la ventana) y sigue a MainFrame, así siempre queda por encima
-	-- de cualquier modal y no se recorta con la ventana.
-	local CURVE_OFFSET = 9 -- distancia de la línea al borde de la ventana
-	local CURVE_RADIUS = 15 -- radio de la curva (centro de la línea)
-	local CURVE_STUB = 8 -- largo de los tramos rectos
-	local CURVE_T = 3.5 -- grosor
-	local GRIP_IN = 26 -- cuánto entra el área clickeable dentro de la ventana
+	-- Resize curve OUTSIDE the bottom-right corner (a rounded "L" with round tips).
+	-- It lives in the ScreenGui (not inside the window) and follows MainFrame, so it always stays above
+	-- any modal and is not clipped by the window.
+	local CURVE_OFFSET = 9 -- distance from the line to the window edge
+	local CURVE_RADIUS = 15 -- radius of the curve (center of the line)
+	local CURVE_STUB = 8 -- length of the straight segments
+	local CURVE_T = 3.5 -- thickness
+	local GRIP_IN = 26 -- how far the clickable area extends into the window
 	local GRIP_SIZE = 46
 	local CURVE_COLOR = Color3.fromRGB(196, 198, 206)
 	local CURVE_BASE_TRANSP = 0.4
@@ -5854,11 +5761,11 @@ if IsResizable then
 	ResizeGrip.Visible = false
 	ResizeGrip.ZIndex = 1000
 	ResizeGrip.AnchorPoint = Vector2.new(0, 0)
-	-- esquina inferior derecha EXACTA de la ventana (escala 1,1 del contenedor) menos lo que entra el área clickeable
+	-- EXACT bottom-right corner of the window (scale 1,1 of the container) minus what the clickable area extends inward
 	ResizeGrip.Position = UDim2.new(1, -GRIP_IN, 1, -GRIP_IN)
 
-	-- Contenedor espejo de MainFrame (mismo padre, mismo espacio de coordenadas). Copia Position/Size/AnchorPoint/UIScale
-	-- directamente en vez de leer AbsolutePosition, así la curva no se desfasa nunca de la esquina real.
+	-- Mirror container of MainFrame (same parent, same coordinate space). It copies Position/Size/AnchorPoint/UIScale
+	-- directly instead of reading AbsolutePosition, so the curve never drifts from the real corner.
 	local CurveHost = Instance.new("Frame")
 	CurveHost.Name = "ResizeCurveHost"
 	CurveHost.BackgroundTransparency = 1
@@ -5887,7 +5794,7 @@ if IsResizable then
 	MainScale:GetPropertyChangedSignal("Scale"):Connect(SyncCurveHost)
 	ResizeGrip.Parent = CurveHost
 
-	-- CanvasGroup: todas las piezas se pintan opacas y la transparencia se aplica al grupo (sin zonas más densas)
+	-- CanvasGroup: all pieces are painted opaque and the transparency is applied to the group (no denser areas)
 	local CurveGroup = Instance.new("CanvasGroup")
 	CurveGroup.Size = UDim2.new(1, 0, 1, 0)
 	CurveGroup.BackgroundTransparency = 1
@@ -5896,12 +5803,12 @@ if IsResizable then
 	CurveGroup.Active = false
 	CurveGroup.Parent = ResizeGrip
 
-	local lineCenter = GRIP_IN + CURVE_OFFSET -- posición (local) de la línea recta
-	local arcCx = lineCenter - CURVE_RADIUS -- centro del arco (local)
+	local lineCenter = GRIP_IN + CURVE_OFFSET -- (local) position of the straight line
+	local arcCx = lineCenter - CURVE_RADIUS -- (local) center of the arc
 	local arcCy = lineCenter - CURVE_RADIUS
 	local innerR = CURVE_RADIUS - CURVE_T / 2
 
-	-- Cuarto de arco (cuadrante inferior derecho)
+	-- Quarter arc (bottom-right quadrant)
 	local ArcClip = Instance.new("Frame")
 	ArcClip.Size = UDim2.new(0, CURVE_RADIUS + CURVE_T, 0, CURVE_RADIUS + CURVE_T)
 	ArcClip.Position = UDim2.new(0, arcCx, 0, arcCy)
@@ -5939,7 +5846,7 @@ if IsResizable then
 		c.Parent = f
 		return f
 	end
-	-- tramo vertical (hacia arriba) y tramo horizontal (hacia la izquierda), con puntas redondas
+	-- vertical segment (upward) and horizontal segment (leftward), with round tips
 	MakeStub(lineCenter - CURVE_T / 2, arcCy - CURVE_STUB, CURVE_T, CURVE_STUB + 2)
 	MakeStub(arcCx - CURVE_STUB, lineCenter - CURVE_T / 2, CURVE_STUB + 2, CURVE_T)
 
@@ -5953,7 +5860,7 @@ if IsResizable then
 		gripHover = false
 	end)
 
-	-- La curva sigue a la esquina inferior derecha de la ventana
+	-- The curve follows the window's bottom-right corner
 	TrackConn(RunService.RenderStepped:Connect(function(dt)
 		if not MainFrame or not MainFrame.Parent then
 			return
@@ -5969,7 +5876,7 @@ if IsResizable then
 
 		local target = (gripHover or resizingState.value) and CURVE_HOVER_TRANSP or CURVE_BASE_TRANSP
 		curveTransp += (target - curveTransp) * math.clamp(1 - math.exp(-16 * dt), 0, 1)
-		-- acompaña el fade de aparición/desaparición de la ventana
+		-- follows the window's show/hide fade
 		CurveGroup.GroupTransparency = 1 - (1 - curveTransp) * (1 - math.clamp(MainFrame.GroupTransparency, 0, 1))
 	end))
 
@@ -6010,7 +5917,7 @@ if IsResizable then
 	end))
 end
 
--- Muestra los proxies solo mientras haya algún modal visible
+-- Shows the proxies only while some modal is visible
 do
 	local function RefreshModalProxies()
 		local anyModal = (PickerBackdrop ~= nil and PickerBackdrop.Visible)
@@ -6030,10 +5937,10 @@ do
 end
 
 -- ==========================================
--- LÍNEA DE EMERGENCIA DE PANTALLA
--- Siempre queda dentro de la pantalla (abajo al centro). Aparece sola cuando la ventana queda atrapada
--- fuera de la pantalla (o tapada por el borde). Arrastrala para mover la ventana; un click la recentra.
--- Config.EmergencyLineAlways = true para mostrarla siempre.
+-- SCREEN EMERGENCY LINE
+-- It always stays inside the screen (bottom center). It appears on its own when the window gets trapped
+-- off screen (or hidden by the edge). Drag it to move the window; a click recenters it.
+-- Config.EmergencyLineAlways = true to always show it.
 -- ==========================================
 do
 	local alwaysShow = Config.EmergencyLineAlways == true
@@ -6137,7 +6044,7 @@ do
 end
 
 -- ==========================================
--- API DE VENTANA Y ELEMENTOS
+-- WINDOW AND ELEMENTS API
 -- ==========================================
 local WindowFunctions: { [string]: any } = {}
 WindowFunctions.Executor = ExecutorInfo
@@ -6166,7 +6073,7 @@ TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end))
 
 -- ==========================================
--- WINDOWKEYBIND (TECLA DE OCULTAR / MOSTRAR)
+-- WINDOWKEYBIND (HIDE / SHOW KEY)
 -- ==========================================
 local WindowKeybindListeners: { (Enum.KeyCode) -> () } = {}
 
@@ -6174,7 +6081,7 @@ function WindowFunctions:GetWindowKeybind(): Enum.KeyCode
 	return ToggleKey
 end
 
--- Cambia la tecla de ocultar/mostrar. Acepta Enum.KeyCode o su nombre ("K").
+-- Changes the hide/show key. Accepts an Enum.KeyCode or its name ("K").
 function WindowFunctions:SetWindowKeybind(raw: any): boolean
 	local key = ParseKeyCode(raw)
 	if not key then
@@ -6189,18 +6096,18 @@ end
 WindowFunctions.SetToggleKey = WindowFunctions.SetWindowKeybind
 
 -- ==========================================
--- BLUR UI DE NOTIFICACIONES
--- Cada notificación lleva su propio vidrio esmerilado (mismo método que el blur de la ventana: partes de vidrio
--- pegadas a la cámara + DepthOfField). El vidrio cubre TODA la tarjeta, de arriba a abajo, y llega hasta la línea
--- del borde inferior (incluye la zona de la barra de duración). Se activa con Config.BlurUI (igual que la ventana)
--- y se puede apagar en una notificación puntual con Window:Notify({ Blur = false }).
--- Vive en un do-block y guarda su API en WindowFunctions._NotifBlur para no gastar locals de CreateWindow.
+-- NOTIFICATIONS BLUR UI
+-- Each notification has its own frosted glass (same method as the window blur: glass parts
+-- attached to the camera + DepthOfField). The glass covers the WHOLE card, top to bottom, and reaches the line
+-- of the bottom edge (including the duration bar area). Enabled with Config.BlurUI (same as the window)
+-- and can be turned off for a single notification with Window:Notify({ Blur = false }).
+-- It lives in a do-block and keeps its API in WindowFunctions._NotifBlur so it does not use CreateWindow's locals.
 -- ==========================================
 do
 	if EnableBlurUI then
-		local NOTIF_BLUR_INSET = 0 -- px que el blur se mete hacia adentro desde el borde (0 = llega justo hasta la línea)
-		local NOTIF_BLUR_CORNER = 0.7 -- cuánto del radio de la tarjeta se deja sin blur en las esquinas
-		local NOTIF_SHOWN_TRANSPARENCY = 0.08 -- GroupTransparency de la tarjeta ya visible (el mismo valor que usa Notify)
+		local NOTIF_BLUR_INSET = 0 -- px the blur is inset from the edge (0 = reaches exactly the line)
+		local NOTIF_BLUR_CORNER = 0.7 -- how much of the card's radius is left without blur at the corners
+		local NOTIF_SHOWN_TRANSPARENCY = 0.08 -- GroupTransparency of the already visible card (same value Notify uses)
 
 		type NotifGlass = { card: CanvasGroup, parts: { Part } }
 		local entries: { NotifGlass } = {}
@@ -6270,7 +6177,7 @@ do
 				return
 			end
 
-			-- tarjetas que ya se destruyeron
+			-- cards that were already destroyed
 			for i = #entries, 1, -1 do
 				if not entries[i].card.Parent then
 					RemoveEntry(i)
@@ -6288,7 +6195,7 @@ do
 				folder.Parent = cam
 			end
 
-			-- mismo desfase que usa el blur de la ventana (inset de la barra superior de Roblox)
+			-- same offset the window blur uses (Roblox top bar inset)
 			local originOff = GetGuiOriginOffset()
 			local insetY = originOff.Y
 			if insetY <= 0 then
@@ -6304,7 +6211,7 @@ do
 			local look = cam.CFrame.LookVector
 			local planeOrigin = cam.CFrame.Position + look * (0.05 - cam.NearPlaneZ)
 
-			-- 1) cuánto se ve cada tarjeta (0 = invisible, 1 = totalmente visible)
+			-- 1) how visible each card is (0 = invisible, 1 = fully visible)
 			local visList: { number } = {}
 			local strongest = 0
 			for i, entry in ipairs(entries) do
@@ -6319,9 +6226,9 @@ do
 				end
 			end
 
-			-- 2) se coloca el vidrio de cada tarjeta. DepthOfField es uno solo para toda la pantalla, así que
-			-- una tarjeta que se está desvaneciendo mientras otra sigue completa pierde su vidrio un poco antes
-			-- (si no, quedaría un rectángulo borroso detrás de una notificación casi transparente).
+			-- 2) the glass of each card is positioned. There is only one DepthOfField for the whole screen, so
+			-- a card that is fading out while another is still fully visible loses its glass slightly earlier
+			-- (otherwise a blurry rectangle would remain behind an almost transparent notification).
 			for i, entry in ipairs(entries) do
 				local vis = visList[i]
 				if vis <= 0.02 or vis < strongest * 0.6 then
@@ -6336,7 +6243,7 @@ do
 					if x1 - x0 < 4 or y1 - y0 < 4 then
 						SetPartsTransparency(entry.parts, 1)
 					else
-						-- centro de arriba a abajo (toca la línea inferior) + 2 laterales para las esquinas redondeadas
+						-- center from top to bottom (touches the bottom line) + 2 sides for the rounded corners
 						local c = math.min(CardCornerRadius * NOTIF_BLUR_CORNER, (x1 - x0) / 2, (y1 - y0) / 2)
 						PlaceRect(cam, entry.parts[1], planeOrigin, look, x0 + c, y0, x1 - c, y1)
 						PlaceRect(cam, entry.parts[2], planeOrigin, look, x0, y0 + c, x0 + c, y1 - c)
@@ -6353,7 +6260,7 @@ do
 			end
 		end
 
-		-- El sistema se arma recién con la primera notificación (no deja nada en Lighting hasta entonces)
+		-- The system is only built with the first notification (nothing is left in Lighting until then)
 		local function EnsureSystem(): boolean
 			if glassFolder and dof and renderConn then
 				return true
@@ -6392,7 +6299,7 @@ do
 
 		WindowFunctions._NotifBlur = { Attach = Attach }
 
-		-- Se encadena con la limpieza del blur de la ventana: al cerrar la librería se borran vidrios y DepthOfField
+		-- Chained to the window blur cleanup: when the library closes, glass parts and DepthOfField are removed
 		local previousCleanup = UIBlurCleanup
 		UIBlurCleanup = function()
 			if previousCleanup then
@@ -6425,7 +6332,7 @@ function WindowFunctions:Notify(NotifConfig: any)
 	local nIcon = NotifConfig.Icon or ""
 	local duration = tonumber(NotifConfig.Duration) or 3.5
 
-	-- La barra de duración vive dentro de la tarjeta, debajo del contenido.
+	-- The duration bar lives inside the card, below the content.
 	local showProgress = NotifConfig.ShowProgress ~= false and duration > 0 and duration < math.huge
 	local NOTIF_BASE_HEIGHT = 68
 	local NOTIF_PROGRESS_EXTRA = 8
@@ -6444,7 +6351,7 @@ function WindowFunctions:Notify(NotifConfig: any)
 	card.ZIndex = 92
 	card.Parent = NotifHolder
 
-	-- Blur UI: vidrio esmerilado detrás de toda la tarjeta (Window:Notify({ Blur = false }) para quitarlo)
+	-- Blur UI: frosted glass behind the whole card (Window:Notify({ Blur = false }) to remove it)
 	if NotifConfig.Blur ~= false and WindowFunctions._NotifBlur then
 		pcall(WindowFunctions._NotifBlur.Attach, card)
 	end
@@ -6519,8 +6426,8 @@ function WindowFunctions:Notify(NotifConfig: any)
 	cLbl.ZIndex = 94
 	cLbl.Parent = card
 
-	-- Barra de duración: dentro de la tarjeta, debajo del contenido. Se vacía de derecha a izquierda
-	-- según el tiempo que le queda a la notificación. NotifConfig.ShowProgress = false para ocultarla.
+	-- Duration bar: inside the card, below the content. It empties from right to left
+	-- according to the notification's remaining time. NotifConfig.ShowProgress = false to hide it.
 	if showProgress then
 		local progressTrack = Instance.new("Frame")
 		progressTrack.Name = "DurationTrack"
@@ -6581,7 +6488,7 @@ function WindowFunctions:Notify(NotifConfig: any)
 	task.delay(duration, DismissNotif)
 end
 
--- TAGS: sin cursor interactivo ni efecto cuando CopyEnabled es false
+-- TAGS: no interactive cursor or effect when CopyEnabled is false
 function WindowFunctions:CreateTag(TagConfig: any)
 	TagConfig = typeof(TagConfig) == "table" and TagConfig or {}
 	local tagText = tostring(TagConfig.Text or "TAG")
@@ -6686,10 +6593,10 @@ function WindowFunctions:CreateDivider()
 end
 
 -- ==========================================
--- LÍNEA IZQUIERDA "ELEVADOR" DEL TAB ACTIVO
--- Una sola línea para todo el sidebar que sube o baja hasta el tab elegido (resorte amortiguado:
--- acelera, frena suave y se estira un poco mientras viaja). Sigue al scroll y a las secciones al instante;
--- si el tab activo queda dentro de una sección cerrada, la línea se estaciona en el encabezado de esa sección.
+-- ACTIVE TAB "ELEVATOR" LEFT LINE
+-- A single line for the whole sidebar that moves up or down to the chosen tab (damped spring:
+-- accelerates, brakes softly and stretches a bit while traveling). It follows scroll and sections instantly;
+-- if the active tab sits inside a closed section, the line parks at that section's header.
 -- ==========================================
 local ActiveTabButton: GuiObject? = nil
 local SidebarSectionByClip: { [Instance]: { Header: GuiObject } } = {}
@@ -6732,13 +6639,13 @@ BindTheme(function()
 end)
 
 do
-	local OMEGA = 20 -- rigidez del resorte (más alto = viaje más corto)
+	local OMEGA = 20 -- spring stiffness (higher = shorter travel)
 	local posY, velY, posX, velX = 0, 0, 0, 0
 	local lastTarget: GuiObject? = nil
 	local lastTY, lastTX = 0, 0
 	local initialized = false
 
-	-- Si el tab está dentro de una sección cerrada (o recortado por ella), apunta al encabezado
+	-- If the tab is inside a closed section (or clipped by it), target the header
 	local function ResolveTarget(btn: GuiObject): (GuiObject, boolean)
 		local centerY = btn.AbsolutePosition.Y + btn.AbsoluteSize.Y * 0.5
 		local p: Instance? = btn.Parent
@@ -6764,14 +6671,14 @@ do
 		end
 
 		local target, isHeader = ResolveTarget(btn)
-		-- La tarjeta de usuario está fuera del área del sidebar: con ella activa, la capa no recorta
-		-- (ClipsDescendants == false significa "sin recorte"; no se agrega otra variable local por el límite de 200)
+		-- The user card is outside the sidebar area: with it active, the layer does not clip
+		-- (ClipsDescendants == false means "no clipping"; no extra local variable is added because of the 200 limit)
 		local isCard = UserCardRefs ~= nil and btn == UserCardRefs.Card
 		if isCard and ElevatorLayer.ClipsDescendants then
 			ElevatorLayer.ClipsDescendants = false
 		end
 		local layerPos = ElevatorLayer.AbsolutePosition
-		-- las medidas absolutas vienen escaladas por el UIScale de la ventana (animación de abrir/cerrar)
+		-- absolute measurements come scaled by the window's UIScale (open/close animation)
 		local sc = math.max(MainScale.Scale, 0.01)
 		local ty = (target.AbsolutePosition.Y + target.AbsoluteSize.Y * 0.5 - layerPos.Y) / sc
 		local tx = (target.AbsolutePosition.X - layerPos.X) / sc + 4
@@ -6781,7 +6688,7 @@ do
 			posY, velY, posX, velX = ty, 0, tx, 0
 			initialized = true
 		elseif target == lastTarget then
-			-- mismo destino: scroll/layout lo movieron, la línea lo acompaña sin retraso
+			-- same target: scroll/layout moved it, the line follows without delay
 			posY += ty - lastTY
 			posX += tx - lastTX
 		end
@@ -6803,9 +6710,9 @@ do
 		ElevatorLine.Size = UDim2.fromOffset(3, h)
 		ElevatorLine.Position = UDim2.fromOffset(math.floor(posX + 0.5), math.floor(posY - h * 0.5 + 0.5))
 
-		-- Al salir de la tarjeta de usuario la capa sigue sin recortar mientras la línea viaja hacia el sidebar.
-		-- Recién vuelve a recortar cuando la línea ya está toda adentro del área (no se nota el cambio) o llegó a su destino
-		-- (por si el tab quedó parcialmente fuera de vista por el scroll). Así no desaparece ni reaparece de golpe.
+		-- When leaving the user card the layer keeps not clipping while the line travels toward the sidebar.
+		-- It only clips again once the line is fully inside the area (the change is not noticeable) or has reached its target
+		-- (in case the tab is partially out of view because of scrolling). This way it does not vanish and reappear abruptly.
 		if not isCard and not ElevatorLayer.ClipsDescendants then
 			local layerSize = ElevatorLayer.AbsoluteSize / sc
 			local inside = posX >= 0
@@ -6834,12 +6741,12 @@ local function RefreshTabButtonColors(activeBtn: TextButton)
 end
 
 -- ==========================================
--- SERIALIZACIÓN DE CONFIGS Y TEMAS (SIN GUARDAR TEXTBOXES DE CONFIGS/THEMES)
+-- CONFIG AND THEME SERIALIZATION (WITHOUT SAVING CONFIGS/THEMES TEXTBOXES)
 -- ==========================================
 -- ==========================================
--- SAVEABLE: cada elemento interactivo acepta Saveable = true | false (por defecto true).
--- Con Saveable = false su valor NO se guarda ni se carga en las configs.
--- También se puede cambiar en vivo: elemento.SetSaveable(false)
+-- SAVEABLE: every interactive element accepts Saveable = true | false (default true).
+-- With Saveable = false its value is NOT saved or loaded in the configs.
+-- It can also be changed live: element.SetSaveable(false)
 -- ==========================================
 local function IsConfigSaveable(cfg: any): boolean
 	if type(cfg) ~= "table" then
@@ -6906,7 +6813,7 @@ local function BuildConfigPayload()
 		end
 	end
 
-	-- Solo textboxes creados por el usuario (se excluyen los internos de Configs/Themes)
+	-- Only textboxes created by the user (the internal Configs/Themes ones are excluded)
 	for _, tb in ipairs(TextBoxControllers) do
 		if not tb.IsSystemTextBox and tb.Saveable ~= false then
 			payload.TextBoxes[tb.Key] = tb.GetValue()
@@ -7104,7 +7011,7 @@ do
 end
 
 -- ==========================================
--- HELPER PARA DESCRIPCIÓN DINÁMICA EN ELEMENTOS
+-- HELPER FOR DYNAMIC DESCRIPTION IN ELEMENTS
 -- ==========================================
 local function AttachDescriptionBlock(
 	cardFrame: Frame,
@@ -7174,10 +7081,10 @@ local function AttachDescriptionBlock(
 end
 
 -- ==========================================
--- ANIMACIÓN DE APARICIÓN DE ELEMENTOS (SLIDE DESDE LA IZQUIERDA, UNO CADA 0.05 s)
--- Cada elemento de un tab vive dentro de un "slot" (Frame transparente con alto automático).
--- El UIListLayout controla el slot, y el elemento se mueve libre dentro del slot: así se puede animar su posición.
--- Opciones de Config: ElementAnimation = false (apagar) / ElementAnimationStep = 0.02 (segundos entre elementos)
+-- ELEMENT APPEARANCE ANIMATION (SLIDE FROM THE LEFT, ONE EVERY 0.02 s)
+-- Each element of a tab lives inside a "slot" (transparent Frame with automatic height).
+-- The UIListLayout controls the slot, and the element moves freely inside the slot: this way its position can be animated.
+-- Config options: ElementAnimation = false (turn off) / ElementAnimationStep = 0.02 (seconds between elements)
 -- ==========================================
 do
 	local STEP = math.max(0.01, tonumber(Config.ElementAnimationStep) or 0.02)
@@ -7204,7 +7111,7 @@ do
 		tw:Play()
 	end
 
-	-- Hace aparecer todos los elementos de "root" (un tab o un sub-tab), uno tras otro
+	-- Makes every element of "root" (a tab or a sub-tab) appear, one after another
 	local function PlayEntrance(root: GuiObject)
 		if not Enabled() or not root or not root.Parent then
 			return
@@ -7219,7 +7126,7 @@ do
 			if d:IsA("Frame") and d:GetAttribute("ElGatoSlot") then
 				local inner = d:FindFirstChildWhichIsA("GuiObject")
 				if inner then
-					-- 1) ¿está visible? (ni el slot ni sus contenedores hasta root están ocultos)
+					-- 1) is it visible? (neither the slot nor its containers up to root are hidden)
 					local shown = true
 					local p: Instance? = d
 					while p and p ~= root do
@@ -7233,8 +7140,8 @@ do
 					if shown then
 						StopTween(inner)
 
-						-- 2) ¿queda fuera de la vista? (más abajo del scroll o dentro de una sección cerrada)
-						-- Esos elementos no se animan ni hacen esperar a los demás.
+						-- 2) is it out of view? (below the scroll or inside a closed section)
+						-- Those elements are not animated and do not make the others wait.
 						local top = d.AbsolutePosition.Y
 						local clippedAway = false
 						local a: Instance? = d.Parent
@@ -7280,8 +7187,8 @@ do
 		local slot = Instance.new("Frame")
 		slot.Name = child.Name .. "_Slot"
 		slot.Size = UDim2.new(1, 0, 0, 0)
-		-- Sin AutomaticSize: este contaba también lo que el elemento tiene recortado adentro
-		-- (ej. las opciones de un dropdown cerrado) y dejaba huecos. El alto copia el tamaño real del elemento.
+		-- No AutomaticSize: it also counted what the element has clipped inside
+		-- (e.g. the options of a closed dropdown) and left gaps. The height copies the element's real size.
 		slot.BackgroundTransparency = 1
 		slot.BorderSizePixel = 0
 		slot.LayoutOrder = child.LayoutOrder
@@ -7294,7 +7201,7 @@ do
 		child.Parent = slot
 
 		local function SyncSlotHeight()
-			local sc = math.max(MainScale.Scale, 0.01) -- AbsoluteSize viene escalado por el UIScale de la ventana
+			local sc = math.max(MainScale.Scale, 0.01) -- AbsoluteSize comes scaled by the window's UIScale
 			local h = math.floor(child.AbsoluteSize.Y / sc + 0.5)
 			if slot.Size.Y.Offset ~= h then
 				slot.Size = UDim2.new(1, 0, 0, h)
@@ -7315,8 +7222,8 @@ do
 			end
 		end)
 
-		-- Tab inicial: los elementos nacen escondidos a la izquierda y la animación arranca
-		-- apenas termina de armarse el tab (0.18 s sin elementos nuevos), así no se ve ningún parpadeo.
+		-- Initial tab: elements are born hidden on the left and the animation starts
+		-- as soon as the tab finishes building (0.18 s with no new elements), so no flicker is seen.
 		if Enabled() then
 			local pageRoot: Instance? = container
 			while pageRoot and not pageRoot:GetAttribute("ElGatoEntrancePending") do
@@ -7357,7 +7264,7 @@ do
 end
 
 -- ==========================================
--- CONSTRUCCIÓN DE ELEMENTOS DENTRO DE CUALQUIER CONTENEDOR
+-- ELEMENT CONSTRUCTION INSIDE ANY CONTAINER
 -- ==========================================
 local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiObject, selectTabFn: () -> ())
 	WindowFunctions._ElementAnim.Observe(containerFrame)
@@ -7581,7 +7488,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local rawTglIcon = TglConfig.Icon or ""
 		local State = TglConfig.Default == true
 		local currentKeybind: Enum.KeyCode? = typeof(TglConfig.Keybind) == "EnumItem" and TglConfig.Keybind or nil
-		-- ShowKeybind = false (o Keybind = false) oculta el botón de tecla de este toggle
+		-- ShowKeybind = false (or Keybind = false) hides this toggle's key button
 		local showKeybind = TglConfig.ShowKeybind ~= false and TglConfig.Keybind ~= false
 		local Callback = type(TglConfig.Callback) == "function" and TglConfig.Callback or function(_: boolean) end
 
@@ -7597,7 +7504,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		TglCorner.CornerRadius = UDim.new(0, ButtonCornerRadius)
 		TglCorner.Parent = ToggleFrame
 
-		-- El detector de clics cubre toda la barra; el keybind y el switch quedan por encima y funcionan igual
+		-- The click detector covers the whole bar; the keybind and the switch stay on top and work the same
 		local ClickArea = Instance.new("TextButton")
 		ClickArea.Size = UDim2.new(1, 0, 1, 0)
 		ClickArea.BackgroundTransparency = 1
@@ -7772,7 +7679,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 					end
 					listeningKey = false
 					KeyCaptureEnd(KeyBtn)
-					-- Se libera en el próximo frame, así esta misma tecla no dispara otros atajos
+					-- Released on the next frame, so this same key does not fire other shortcuts
 					task.defer(function()
 						KeybindCaptureActive = false
 					end)
@@ -7837,9 +7744,9 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 	end
 
 	-- ==========================================
-	-- KEYBIND (ELEGIR UNA TECLA)
-	-- Config: Name, Flag, Icon, Default (Enum.KeyCode o nombre), Description, AllowNone (true = Backspace la borra),
-	--         Callback(keyCode | nil) al cambiar la tecla.
+	-- KEYBIND (CHOOSE A KEY)
+	-- Config: Name, Flag, Icon, Default (Enum.KeyCode or name), Description, AllowNone (true = Backspace clears it),
+	--         Callback(keyCode | nil) when the key changes.
 	-- ==========================================
 	function targetObj:CreateKeybind(KbConfig: any)
 		KbConfig = typeof(KbConfig) == "table" and KbConfig or {}
@@ -7996,7 +7903,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			GetKeyCode = function()
 				return currentKey
 			end,
-			-- fireCallback por defecto es true
+			-- fireCallback defaults to true
 			Set = function(raw: any, fireCallback: boolean?)
 				SetKey(raw, fireCallback ~= false)
 			end,
@@ -8253,7 +8160,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local ConfigKey = tostring(CpConfig.Flag or cpTitle)
 		local curColor: Color3 = typeof(CpConfig.Default) == "Color3" and CpConfig.Default or Color3.fromRGB(0, 255, 0)
 		local curAlpha = math.clamp(tonumber(CpConfig.Alpha) or 1, 0, 1)
-		local scriptDefaultColor: Color3 = curColor -- color predeterminado definido en el script
+		local scriptDefaultColor: Color3 = curColor -- default color defined in the script
 		local scriptDefaultAlpha: number = curAlpha
 		local Callback = type(CpConfig.Callback) == "function" and CpConfig.Callback or function(_: Color3, _: number, _: number) end
 		local isThemePicker = CpConfig._IsThemePicker == true
@@ -8408,7 +8315,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local isSystemTextBox = BoxConfig._IsSystemTextBox == true
 		local Callback = type(BoxConfig.Callback) == "function" and BoxConfig.Callback or function(_: string) end
 
-		-- Botón opcional a la derecha del textbox: ActionButton = { Text = "...", Callback = function() end }
+		-- Optional button to the right of the textbox: ActionButton = { Text = "...", Callback = function() end }
 		local ActionCfg: any = type(BoxConfig.ActionButton) == "table" and BoxConfig.ActionButton or nil
 		local ActionCallback: () -> () = (ActionCfg and type(ActionCfg.Callback) == "function") and ActionCfg.Callback or function() end
 		local ActionBtnW = 78
@@ -8538,7 +8445,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		return boxCtrl
 	end
 
-	-- DROPDOWN SIMPLE Y MÚLTIPLE (Multi = true), NO SE CIERRA AL ELEGIR
+	-- SIMPLE AND MULTIPLE DROPDOWN (Multi = true), DOES NOT CLOSE ON SELECT
 	function targetObj:CreateDropdown(DropConfig: any)
 		DropConfig = typeof(DropConfig) == "table" and DropConfig or {}
 		local DropTitle = tostring(DropConfig.Name or "Dropdown")
@@ -8550,7 +8457,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 
 		local NoDefault = DropConfig.NoDefault == true
 		local PlaceholderText = tostring(DropConfig.Placeholder or Tr("SelectPlaceholder"))
-		-- Optional text shown in the header (and no arrow, nothing to open) while the dropdown has no options
+		-- Optional text shown inside the opened list while the dropdown has no options
 		local EmptyText: string? = DropConfig.EmptyText ~= nil and tostring(DropConfig.EmptyText) or nil
 		local SelectedSingle: any = nil
 		if not NoDefault then
@@ -8579,9 +8486,6 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		end
 
 		local function FormatSelectedHeader(): string
-			if EmptyText ~= nil and #Options == 0 then
-				return EmptyText
-			end
 			if IsMulti then
 				local list = GetMultiSelectedList()
 				if #list == 0 then
@@ -8602,14 +8506,6 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local optionH = 30
 		local closedH = 38
 		local openH = closedH + (#Options * (optionH + 4)) + 8
-
-		-- Arrow next to the header value; hidden while the dropdown is empty
-		local function ArrowSuffix(): string
-			if EmptyText ~= nil and #Options == 0 then
-				return ""
-			end
-			return isOpen and "  ^" or "  v"
-		end
 
 		local Wrapper = Instance.new("Frame")
 		Wrapper.Size = UDim2.new(1, 0, 0, closedH)
@@ -8652,7 +8548,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		ValueLbl.Size = UDim2.new(0.48, -12, 1, 0)
 		ValueLbl.Position = UDim2.new(0.50, 0, 0, 0)
 		ValueLbl.BackgroundTransparency = 1
-		ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
+		ValueLbl.Text = FormatSelectedHeader() .. "  v"
 		ValueLbl.TextColor3 = ThemeState.MutedText
 		ValueLbl.Font = Enum.Font.GothamMedium
 		ValueLbl.TextSize = 11
@@ -8699,6 +8595,10 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			Wrapper.BackgroundColor3 = ThemeState.CardBg
 			TitleLbl.TextColor3 = ThemeState.TextColor
 			ValueLbl.TextColor3 = ThemeState.MutedText
+			local emptyLbl = OptionsHolder:FindFirstChild("EmptyLabel")
+			if emptyLbl and emptyLbl:IsA("TextLabel") then
+				emptyLbl.TextColor3 = ThemeState.MutedText
+			end
 			RefreshOptionHighlights()
 		end)
 
@@ -8710,7 +8610,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				SelectedSingle = opt
 			end
 
-			ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
+			ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
 			RefreshOptionHighlights()
 
 			if fireCb then
@@ -8746,7 +8646,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				elseif not IsMulti then
 					SelectedSingle = newDefault
 				end
-				ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
+				ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
 			end
 
 			for _, child in ipairs(OptionsHolder:GetChildren()) do
@@ -8755,8 +8655,33 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				end
 			end
 
-			openH = closedH + (#Options * (optionH + 4)) + 8
-			OptionsHolder.Size = UDim2.new(1, -16, 0, math.max(0, #Options * (optionH + 4)))
+			-- Empty state: one row of the opened list is reserved for the EmptyText label
+			local showEmpty = EmptyText ~= nil and #Options == 0
+			local rowCount = showEmpty and 1 or #Options
+			openH = closedH + (rowCount * (optionH + 4)) + 8
+			OptionsHolder.Size = UDim2.new(1, -16, 0, math.max(0, rowCount * (optionH + 4)))
+
+			local oldEmptyLbl = OptionsHolder:FindFirstChild("EmptyLabel")
+			if oldEmptyLbl then
+				oldEmptyLbl:Destroy()
+			end
+			if showEmpty then
+				-- Nothing can be selected while the list is empty
+				SelectedSingle = nil
+				table.clear(SelectedMultiMap)
+				ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+
+				local emptyLbl = Instance.new("TextLabel")
+				emptyLbl.Name = "EmptyLabel"
+				emptyLbl.Size = UDim2.new(1, 0, 0, optionH)
+				emptyLbl.BackgroundTransparency = 1
+				emptyLbl.Text = tostring(EmptyText)
+				emptyLbl.TextColor3 = ThemeState.MutedText
+				emptyLbl.Font = Enum.Font.GothamMedium
+				emptyLbl.TextSize = 11
+				emptyLbl.ZIndex = 10
+				emptyLbl.Parent = OptionsHolder
+			end
 
 			for _, opt in ipairs(Options) do
 				local isCurrentOpt = IsOptionSelected(opt)
@@ -8802,31 +8727,16 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				end)
 			end
 
-			-- Empty state: clear the selection, close the list and show the empty text in the header
-			local isEmptyState = EmptyText ~= nil and #Options == 0
-			if isEmptyState then
-				isOpen = false
-				SelectedSingle = nil
-				table.clear(SelectedMultiMap)
-			end
-			if EmptyText ~= nil then
-				ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
-			end
-
-			if isOpen or isEmptyState then
+			if isOpen then
 				TweenService:Create(Wrapper, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-					Size = UDim2.new(1, 0, 0, isOpen and openH or closedH),
+					Size = UDim2.new(1, 0, 0, openH),
 				}):Play()
 			end
 		end
 
 		local function ToggleDropdown(forceState: boolean?)
-			if EmptyText ~= nil and #Options == 0 then
-				-- Nothing to open while empty
-				return
-			end
 			isOpen = (forceState ~= nil) and forceState or (not isOpen)
-			ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
+			ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
 			TweenService:Create(Wrapper, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 				Size = UDim2.new(1, 0, 0, isOpen and openH or closedH),
 			}):Play()
@@ -8861,14 +8771,14 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 							SelectedMultiMap[tostring(k)] = true
 						end
 					end
-					ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
+					ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
 					RefreshOptionHighlights()
 					if fireCb then
 						Callback(GetMultiSelectedList())
 					end
 				elseif not IsMulti then
 					SelectedSingle = v
-					ValueLbl.Text = FormatSelectedHeader() .. ArrowSuffix()
+					ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
 					RefreshOptionHighlights()
 					if fireCb then
 						Callback(SelectedSingle)
@@ -9012,8 +8922,8 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		barCorner.CornerRadius = UDim.new(0, 12)
 		barCorner.Parent = multiBar
 
-		-- Capas de la barra (de atrás hacia adelante): pastilla de hover -> pastilla activa -> botones -> línea activa.
-		-- Las pastillas y la línea se deslizan de un botón a otro; los botones viven en su propia fila con layout.
+		-- Bar layers (back to front): hover pill -> active pill -> buttons -> active line.
+		-- The pills and the line slide from one button to another; the buttons live in their own row with a layout.
 		local hoverPill = Instance.new("Frame")
 		hoverPill.Name = "HoverPill"
 		hoverPill.Size = UDim2.fromOffset(0, 24)
@@ -9088,8 +8998,8 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local SLIDE_INFO = TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 		local HOVER_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 		local FADE_INFO = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-		-- Cada capa tiene dos canales de tween separados: "geo" (posición/tamaño) y "fade" (transparencia).
-		-- Así un hover nunca cancela el deslizamiento de la pastilla/línea activa a mitad de camino.
+		-- Each layer has two separate tween channels: "geo" (position/size) and "fade" (transparency).
+		-- This way a hover never cancels the sliding of the active pill/line midway.
 		local barTweens: { [Instance]: { [string]: Tween } } = {}
 
 		local function PlayBar(obj: Instance, info: TweenInfo, props: { [string]: any }, channel: string)
@@ -9124,9 +9034,9 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			return nil
 		end
 
-		-- Posición del botón relativa a la barra (no cambia aunque la barra se mueva con la animación de entrada)
+		-- Button position relative to the bar (does not change even if the bar moves with the entrance animation)
 		local function GeometryOf(btn: TextButton): (number, number)
-			local sc = math.max(MainScale.Scale, 0.01) -- compensa el UIScale de la ventana
+			local sc = math.max(MainScale.Scale, 0.01) -- compensates for the window's UIScale
 			return (btn.AbsolutePosition.X - multiBar.AbsolutePosition.X) / sc, btn.AbsoluteSize.X / sc
 		end
 
@@ -9173,7 +9083,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			end
 		end
 
-		-- Pastilla de hover: aparece debajo del botón y, si ya estaba visible, se desliza de uno a otro
+		-- Hover pill: appears under the button and, if it was already visible, slides from one to another
 		local function ShowHover(btn: TextButton)
 			hoveredBtn = btn
 			local x, w = GeometryOf(btn)
@@ -9182,13 +9092,13 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			local goalPos = UDim2.new(0, x, 0.5, 0)
 			local goalSize = UDim2.fromOffset(w, 24)
 			if wasHidden then
-				-- entra desde el centro del botón, un poco más chica
+				-- enters from the button's center, a bit smaller
 				hoverPill.Position = UDim2.new(0, x + w * 0.1, 0.5, 0)
 				hoverPill.Size = UDim2.fromOffset(w * 0.8, 20)
 			end
 			PlayBar(hoverPill, HOVER_INFO, { Position = goalPos, Size = goalSize }, "geo")
 			PlayBar(hoverPill, HOVER_INFO, { BackgroundTransparency = isActive and 1 or 0.55 }, "fade")
-			-- el botón activo "respira" un poco al pasar el mouse (solo transparencia, no toca su posición)
+			-- the active button "breathes" a bit on mouse hover (transparency only, its position is untouched)
 			PlayBar(activePill, FADE_INFO, { BackgroundTransparency = isActive and 0 or 0.1 }, "fade")
 			RefreshButtonColors(true)
 		end
@@ -9220,7 +9130,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			end
 		end
 
-		-- Cuando los botones terminan de acomodarse (o cambia el ancho), las capas se ubican sin animar
+		-- When the buttons finish settling (or the width changes), the layers are placed without animation
 		TrackConn(barList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 			PlaceIndicators(false)
 		end))
@@ -9300,7 +9210,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 end
 
 -- ==========================================
--- CONSTRUCCIÓN DE TABS + LÍNEA IZQUIERDA ACTIVA
+-- TAB CONSTRUCTION + ACTIVE LEFT LINE
 -- ==========================================
 local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 	local isFirst = not HasActiveTab
@@ -9329,7 +9239,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 	TabBtnCorner.CornerRadius = UDim.new(0, ButtonCornerRadius)
 	TabBtnCorner.Parent = TabButton
 
-	-- La línea izquierda ya no vive en cada tab: es el "elevador" compartido del sidebar
+	-- The left line no longer lives in each tab: it is the sidebar's shared "elevator"
 	if isFirst then
 		ActiveTabButton = TabButton
 	end
@@ -9376,7 +9286,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 	TabPage.ZIndex = 7
 	TabPage.Parent = PagesContainer
 	if isFirst then
-		-- el tab inicial anima sus elementos apenas termina de armarse
+		-- the initial tab animates its elements as soon as it finishes building
 		TabPage:SetAttribute("ElGatoEntrancePending", true)
 	end
 
@@ -9440,7 +9350,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 	AttachElementsAPI(TabFunctions, TabPage, SelectThisTab)
 
 	-- ==========================================
-	-- PESTAÑA CONFIG (CONFIGS. Y THEMES)
+	-- CONFIG TAB (CONFIGS. AND THEMES)
 	-- ==========================================
 	if string.lower(TabName) == "config" or string.lower(TabName) == "configs" then
 		local subTabs = TabFunctions:CreateMultiTabs({
@@ -9454,10 +9364,10 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 		if cfgSub then
 			cfgSub:CreateParagraph({
 				Title = Tr("CreateConfigHeader", ExecutorInfo.RawName),
-				Content = "Ruta: " .. GetConfigsRootPath(),
+				Content = "Path: " .. GetConfigsRootPath(),
 			})
 
-			-- Tecla de ocultar/mostrar la ventana (se guarda dentro de cada config como "WindowKeybind")
+			-- Window hide/show key (saved inside each config as "WindowKeybind")
 			local windowKeyPicker = cfgSub:CreateKeybind({
 				Name = Tr("WindowKeybindLabel"),
 				Flag = "__WindowKeybind",
@@ -9476,7 +9386,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 					end
 				end,
 			})
-			-- Si la tecla cambia desde código o al cargar una config, el selector se actualiza solo
+			-- If the key changes from code or when loading a config, the selector updates itself
 			WindowKeybindListeners[#WindowKeybindListeners + 1] = function(key)
 				windowKeyPicker.Set(key, false)
 			end
@@ -9645,7 +9555,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 		if themesSub then
 			themesSub:CreateParagraph({
 				Title = Tr("CreateThemeHeader", ExecutorInfo.RawName),
-				Content = "Ruta: " .. GetThemesRootPath(),
+				Content = "Path: " .. GetThemesRootPath(),
 			})
 
 			local newThemeBox = themesSub:CreateTextBox({
@@ -9804,7 +9714,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 					end
 					local ok, info = DeleteThemeFile(cleanT)
 					if ok then
-						-- si era el tema por defecto, vuelve al tema base
+						-- if it was the default theme, go back to the base theme
 						if currentDefaultThemeName == cleanT then
 							currentDefaultThemeName = "elgato theme"
 							SaveJsonFile(GetThemesRootPath(), GetDefaultThemeMetaPath(), {
@@ -9860,7 +9770,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 				end,
 			})
 
-			-- Botón de restablecer tema debajo de "Set as default theme"
+			-- Reset theme button below "Set as default theme"
 			themesSub:CreateButton({
 				Name = Tr("ResetTheme"),
 				Callback = function()
@@ -9873,7 +9783,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 				end,
 			})
 
-			-- Divider antes de los colorpickers
+			-- Divider before the colorpickers
 			themesSub:CreateDivider()
 
 			local themeSpecs: { { Key: string, LabelKey: string } } = {
@@ -9914,16 +9824,16 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 end
 
 -- ==========================================
--- TAB DE PERFIL (se abre al tocar la tarjeta de usuario del sidebar)
+-- PROFILE TAB (opens when tapping the sidebar's user card)
 -- Config.User = { Enabled = true, Anonymous = false, ProfileTab = true, Callback = function() end }
--- Ajustes (se guardan en las configs): modo anónimo, nombre personalizado, mostrar avatar,
--- estilo y forma del avatar. Funciones: Window:GetUserProfile() / Window:SetAnonymous(bool)
+-- Settings (saved in the configs): anonymous mode, custom name, show avatar,
+-- avatar style and shape. Functions: Window:GetUserProfile() / Window:SetAnonymous(bool)
 -- ==========================================
 local UserProfileApi: { [string]: any } = {}
 
 if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
-	-- El tab de Perfil corre en su propia función: así sus variables locales no suman a las de CreateWindow
-	-- (Luau permite 200 locales por función y CreateWindow ya está muy cerca del límite).
+	-- The Profile tab runs in its own function: this way its local variables do not add up to CreateWindow's
+	-- (Luau allows 200 locals per function and CreateWindow is already very close to the limit).
 	(function()
 	local PROFILE_NAME = Tr("UserTabName")
 
@@ -9957,7 +9867,7 @@ if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 	local profileEntry = { Button = userCardBtn, Page = ProfilePage, IsActive = false }
 	AllTabEntries[#AllTabEntries + 1] = profileEntry
 
-	UserProfileEntry = profileEntry -- la tarjeta de usuario se resalta cuando su tab está activo
+	UserProfileEntry = profileEntry -- the user card is highlighted when its tab is active
 
 	local function SelectProfileTab()
 		local wasVisible = ProfilePage.Visible
@@ -9985,7 +9895,7 @@ if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 		ProfilePage.ScrollBarImageColor3 = ThemeState.AccentLine
 	end)
 
-	-- Estado del perfil
+	-- Profile state
 	local realDisplay = LocalPlayer and LocalPlayer.DisplayName or "Player"
 	local realName = LocalPlayer and LocalPlayer.Name or "player"
 	local realId = LocalPlayer and LocalPlayer.UserId or 0
@@ -9998,17 +9908,17 @@ if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 		AvatarShape = "circle", -- circle | rounded | square
 	}
 
-	-- Con Modo anónimo o Extreme anonymous mode activo, todo lo que muestre tu identidad queda oculto
+	-- With Anonymous mode or Extreme anonymous mode on, everything that shows your identity is hidden
 	local function IsHidden(): boolean
 		return state.Anonymous or state.Extreme
 	end
 
-	-- El avatar se reemplaza por un signo de pregunta cuando está oculto (no se usa ningún avatar de Roblox)
+	-- The avatar is replaced by a question mark when hidden (no Roblox avatar is used)
 	local function AvatarHidden(): boolean
 		return IsHidden() or not state.ShowAvatar or realId == 0
 	end
 
-	-- Reemplazo de texto en todo el juego (se activa con Extreme anonymous mode)
+	-- Text replacement across the whole game (enabled with Extreme anonymous mode)
 	local Scrubber = AnonKit.CreateScrubber("---", { ScreenGui })
 	TrackConn({
 		Disconnect = function()
@@ -10036,7 +9946,7 @@ if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 		return "@" .. realName
 	end
 
-	-- Texto de "Información de la cuenta": en modo anónimo el ID se tacha con ---
+	-- "Account information" text: in anonymous mode the ID is struck out with ---
 	local function InfoText(): string
 		return Tr(
 			"UserInfoContent",
@@ -10045,7 +9955,7 @@ if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 			tostring(ExecutorInfo.RawName)
 		)
 	end
-	local infoContentLbl: TextLabel? = nil -- se asigna cuando se crea el párrafo de información
+	local infoContentLbl: TextLabel? = nil -- assigned when the information paragraph is created
 
 	local function ShapeRadius(sizePx: number): UDim
 		if state.AvatarShape == "square" then
@@ -10056,7 +9966,7 @@ if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 		return UDim.new(1, 0)
 	end
 
-	-- Cabecera grande del perfil
+	-- Large profile header
 	local Header = Instance.new("Frame")
 	Header.Name = "ProfileHeader"
 	Header.Size = UDim2.new(1, 0, 0, 84)
@@ -10148,7 +10058,7 @@ if showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 		ApplyProfile()
 	end)
 
-	-- Opciones (nombres traducidos <-> claves internas)
+	-- Options (translated names <-> internal keys)
 	local styleOpts = { Tr("UserAvatarHead"), Tr("UserAvatarBust"), Tr("UserAvatarFull") }
 	local styleKeys = { [styleOpts[1]] = "head", [styleOpts[2]] = "bust", [styleOpts[3]] = "full" }
 	local shapeOpts = { Tr("UserShapeCircle"), Tr("UserShapeRounded"), Tr("UserShapeSquare") }
@@ -10331,6 +10241,102 @@ function WindowFunctions:GetUserProfile()
 	return nil
 end
 
+-- ==========================================
+-- SIDEBAR SLACK: keeps the sidebar scroll area from shrinking when a tab section closes.
+-- While a section collapses, a transparent spacer at the end of the list absorbs the freed height, so the canvas
+-- never gets smaller and the scroll position is never clamped (the list no longer jumps).
+-- The spacer is trimmed only by the part that sits below the visible area, so nothing the user sees ever moves.
+-- It lives in its own function so it does not use CreateWindow's locals.
+-- ==========================================
+WindowFunctions._SidebarSlack = (function()
+	local spacer = Instance.new("Frame")
+	spacer.Name = "SidebarSlack"
+	spacer.Size = UDim2.new(1, 0, 0, 0)
+	spacer.BackgroundTransparency = 1
+	spacer.BorderSizePixel = 0
+	spacer.Active = false
+	spacer.Visible = false -- hidden children are ignored by the UIListLayout (no extra padding while empty)
+	spacer.LayoutOrder = 2147483000
+	spacer.Parent = TabSidebar
+
+	local busyUntil = 0
+	local releaseQueued = false
+	local QueueRelease: (number?) -> ()
+
+	local function SetHeight(h: number)
+		if h < 0.5 then
+			spacer.Size = UDim2.new(1, 0, 0, 0)
+			spacer.Visible = false
+		else
+			spacer.Size = UDim2.new(1, 0, 0, h)
+			spacer.Visible = true
+		end
+	end
+
+	-- Trims the part of the spacer that sits below the visible area (nothing the user sees moves)
+	local function Release()
+		local h = spacer.Visible and spacer.Size.Y.Offset or 0
+		if h <= 0 then
+			return
+		end
+		-- a section is still animating: try again once it is done
+		if os.clock() < busyUntil then
+			QueueRelease(busyUntil - os.clock() + 0.02)
+			return
+		end
+		-- absolute and canvas measurements only match while the window is at scale 1
+		if math.abs(MainScale.Scale - 1) > 0.001 then
+			return
+		end
+		local slack = TabSidebar.AbsoluteCanvasSize.Y - (TabSidebar.CanvasPosition.Y + TabSidebar.AbsoluteWindowSize.Y)
+		if slack < 1 then
+			return
+		end
+		-- removing the spacer entirely also removes the list padding in front of it
+		if slack >= h + SidebarList.Padding.Offset then
+			SetHeight(0)
+		else
+			SetHeight(math.max(1, h - slack))
+		end
+	end
+
+	QueueRelease = function(delaySec: number?)
+		if releaseQueued then
+			return
+		end
+		releaseQueued = true
+		task.delay(delaySec or 0.03, function()
+			releaseQueued = false
+			Release()
+		end)
+	end
+
+	-- Scrolling up (or any canvas / viewport change) frees the blank area below the view
+	TrackConn(TabSidebar:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		QueueRelease(0.03)
+	end))
+	TrackConn(TabSidebar:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+		QueueRelease(0.03)
+	end))
+	TrackConn(TabSidebar:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(function()
+		QueueRelease(0.03)
+	end))
+
+	return {
+		-- Called when a tab section starts opening or closing. clipHeight = current height of its tab list.
+		-- On close, the spacer grows by that height up front: the content height then only goes down to what it was
+		-- before, so the canvas never gets smaller than it already was.
+		Hold = function(clipHeight: number, closing: boolean)
+			busyUntil = os.clock() + 0.5
+			if closing and clipHeight > 0 then
+				local cur = spacer.Visible and spacer.Size.Y.Offset or 0
+				SetHeight(cur + clipHeight)
+			end
+			QueueRelease(0.55)
+		end,
+	}
+end)()
+
 function WindowFunctions:CreateTab(TabConfigOrName: any)
 	return BuildTabIntoParent(TabConfigOrName, TabSidebar)
 end
@@ -10394,7 +10400,7 @@ function WindowFunctions:CreateTabSection(SecConfig: any)
 	hArrow.ZIndex = 10
 	hArrow.Parent = headerBtn
 
-	-- Contenedor recortado: su alto se anima (como los dropdowns) y los tabs viven adentro
+	-- Clipped container: its height is animated (like the dropdowns) and the tabs live inside
 	local tabsClip = Instance.new("Frame")
 	tabsClip.Name = "SectionTabsClip"
 	tabsClip.Size = UDim2.new(1, 0, 0, 0)
@@ -10431,7 +10437,7 @@ function WindowFunctions:CreateTabSection(SecConfig: any)
 
 	SidebarSectionByClip[tabsClip] = { Header = headerBtn }
 
-	-- Animación de abrir / cerrar: alto + flecha que gira + los tabs bajan y aparecen con un leve deslizamiento
+	-- Open / close animation: height + rotating arrow + the tabs drop down and appear with a slight slide
 	local SectionTweenInfo = TweenInfo.new(0.24, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
 	local ArrowTweenInfo = TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local HOLDER_OPEN = UDim2.new(0, 0, 0, 0)
@@ -10468,6 +10474,9 @@ function WindowFunctions:CreateTabSection(SecConfig: any)
 		animating = true
 		tabsClip.Visible = true
 
+		-- Keep the sidebar canvas from shrinking while this section closes (see SIDEBAR SLACK)
+		WindowFunctions._SidebarSlack.Hold(tabsClip.Size.Y.Offset, not isOpen)
+
 		local clipTween = TweenService:Create(tabsClip, SectionTweenInfo, { Size = targetSize })
 		local arrowTween = TweenService:Create(hArrow, ArrowTweenInfo, { Rotation = targetRot })
 		local holderTween = TweenService:Create(tabsHolder, SectionTweenInfo, {
@@ -10490,7 +10499,7 @@ function WindowFunctions:CreateTabSection(SecConfig: any)
 		arrowTween:Play()
 	end
 
-	-- Si se agregan o cambian tabs mientras está abierto, el alto se ajusta solo
+	-- If tabs are added or changed while open, the height adjusts itself
 	TrackConn(tList:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 		if not isOpen then
 			return
