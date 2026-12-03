@@ -2239,38 +2239,53 @@ local function GetGuiOriginOffset(): Vector2
 end
 
 -- ==========================================
--- "GLOW" EFFECT: a soft light that follows the cursor over everything clickable
--- (buttons, toggles, dropdowns, tabs, etc.). Disabled with Config.CursorGlow = false
+-- "GLOW" EFFECT: a soft, round spotlight that follows the cursor over everything clickable
+-- (buttons, toggles, dropdowns, tabs, etc.). It is a blurred circle of light centered on the cursor,
+-- clipped to the rounded shape of the element it is over. Disabled with Config.CursorGlow = false
+-- Tweak: GLOW_PEAK_ALPHA (how bright the center is), GLOW_RADIUS_MIN / GLOW_RADIUS_MAX (circle size)
 -- ==========================================
 do
-	local GLOW_PEAK_ALPHA_TRANSPARENCY = 0.86 -- 0 = fully white, 1 = invisible
+	local GLOW_PEAK_ALPHA = 0.17 -- brightness at the very center (0 = invisible, 1 = solid white)
+	local GLOW_RADIUS_MIN = 52 -- circle radius in px; it grows with the element's height between these limits
+	local GLOW_RADIUS_MAX = 110
+	local GLOW_RINGS = 16 -- stacked translucent circles that build the blurred falloff (more = smoother)
 	local GLOW_MIN_W = 70
 	local GLOW_MIN_H = 22
 
 	type GlowRecord = {
 		clickable: GuiObject,
 		target: GuiObject,
-		glow: Frame?,
-		grad: UIGradient?,
-		cur: number,
+		glow: CanvasGroup?,
+		spot: Frame?,
+		curX: number,
+		curY: number,
 		fadeTween: Tween?,
+		showToken: number,
 	}
 
 	local activeGlows: { [GlowRecord]: boolean } = {}
+
+	local function Smoothstep(t: number): number
+		t = math.clamp(t, 0, 1)
+		return t * t * (3 - 2 * t)
+	end
 
 	local function EnsureGlow(rec: GlowRecord)
 		if rec.glow then
 			return
 		end
 		local target = rec.target
-		local glow = Instance.new("Frame")
+
+		-- CanvasGroup: clips the light to the element's rounded corners and fades all the circles as one piece
+		local glow = Instance.new("CanvasGroup")
 		glow.Name = "CursorGlow"
 		glow.Size = UDim2.new(1, 0, 1, 0)
 		glow.Position = UDim2.new(0, 0, 0, 0)
-		glow.BackgroundColor3 = Color3.new(1, 1, 1)
 		glow.BackgroundTransparency = 1
 		glow.BorderSizePixel = 0
+		glow.GroupTransparency = 1
 		glow.Active = false
+		glow.Visible = false
 		glow.ZIndex = target.ZIndex
 
 		local srcCorner = target:FindFirstChildOfClass("UICorner")
@@ -2280,21 +2295,50 @@ do
 			c.Parent = glow
 		end
 
-		local grad = Instance.new("UIGradient")
-		grad.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 1),
-			NumberSequenceKeypoint.new(0.22, 1),
-			NumberSequenceKeypoint.new(0.36, 0.95),
-			NumberSequenceKeypoint.new(0.5, GLOW_PEAK_ALPHA_TRANSPARENCY),
-			NumberSequenceKeypoint.new(0.64, 0.95),
-			NumberSequenceKeypoint.new(0.78, 1),
-			NumberSequenceKeypoint.new(1, 1),
-		})
-		grad.Parent = glow
-		glow.Parent = target
+		local radius = math.clamp(target.AbsoluteSize.Y * 2.4, GLOW_RADIUS_MIN, GLOW_RADIUS_MAX)
 
+		-- The spot is moved as one piece (by scale, so it works with any UIScale) following the cursor
+		local spot = Instance.new("Frame")
+		spot.Name = "Spot"
+		spot.AnchorPoint = Vector2.new(0.5, 0.5)
+		spot.Size = UDim2.new(0, radius * 2, 0, radius * 2)
+		spot.Position = UDim2.new(0.5, 0, 0.5, 0)
+		spot.BackgroundTransparency = 1
+		spot.BorderSizePixel = 0
+		spot.ZIndex = target.ZIndex
+		spot.Parent = glow
+
+		-- Concentric circles, big to small. Each one adds a little light, so the brightness goes from
+		-- ~0 at the edge to GLOW_PEAK_ALPHA at the center with a smooth (blurred) falloff.
+		local prevCum = 0
+		for i = 1, GLOW_RINGS do
+			local outerR = radius * (GLOW_RINGS - i + 1) / GLOW_RINGS
+			local innerR = radius * (GLOW_RINGS - i) / GLOW_RINGS
+			local d = ((outerR + innerR) / 2) / radius -- 0 = center, 1 = edge
+			local falloff = 1 - Smoothstep(d)
+			local cum = GLOW_PEAK_ALPHA * (falloff ^ 1.5) -- total light that should exist at this distance
+			local transp = (1 - cum) / (1 - prevCum) -- what this circle must add on top of the bigger ones
+			prevCum = cum
+
+			local ring = Instance.new("Frame")
+			ring.AnchorPoint = Vector2.new(0.5, 0.5)
+			ring.Position = UDim2.new(0.5, 0, 0.5, 0)
+			ring.Size = UDim2.new(0, outerR * 2, 0, outerR * 2)
+			ring.BackgroundColor3 = Color3.new(1, 1, 1)
+			ring.BackgroundTransparency = math.clamp(transp, 0, 1)
+			ring.BorderSizePixel = 0
+			ring.Active = false
+			ring.ZIndex = target.ZIndex
+			ring.Parent = spot
+
+			local rc = Instance.new("UICorner")
+			rc.CornerRadius = UDim.new(1, 0)
+			rc.Parent = ring
+		end
+
+		glow.Parent = target
 		rec.glow = glow
-		rec.grad = grad
+		rec.spot = spot
 	end
 
 	local function FadeGlow(rec: GlowRecord, visible: boolean)
@@ -2302,26 +2346,41 @@ do
 		if not glow then
 			return
 		end
+		rec.showToken += 1
+		local token = rec.showToken
 		if rec.fadeTween then
 			rec.fadeTween:Cancel()
+		end
+		if visible then
+			glow.Visible = true
 		end
 		local tw = TweenService:Create(
 			glow,
 			TweenInfo.new(visible and 0.18 or 0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ BackgroundTransparency = visible and 0 or 1 }
+			{ GroupTransparency = visible and 0 or 1 }
 		)
 		rec.fadeTween = tw
+		if not visible then
+			-- once fully faded out it stops being drawn (only if nothing re-activated it in the meantime)
+			tw.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed and rec.showToken == token then
+					glow.Visible = false
+				end
+			end)
+		end
 		tw:Play()
 	end
 
-	local function GetMouseFrac(target: GuiObject): number?
-		local w = target.AbsoluteSize.X
-		if w <= 0 then
-			return nil
+	-- Cursor position inside the element as a 0-1 fraction on each axis (independent of any UIScale)
+	local function GetMouseFrac(target: GuiObject): (number?, number?)
+		local sz = target.AbsoluteSize
+		if sz.X <= 0 or sz.Y <= 0 then
+			return nil, nil
 		end
 		local m = UserInputService:GetMouseLocation()
 		local off = GetGuiOriginOffset()
-		return math.clamp((m.X - off.X - target.AbsolutePosition.X) / w, 0, 1)
+		local pos = target.AbsolutePosition
+		return math.clamp((m.X - off.X - pos.X) / sz.X, 0, 1), math.clamp((m.Y - off.Y - pos.Y) / sz.Y, 0, 1)
 	end
 
 	local function Deactivate(rec: GlowRecord)
@@ -2339,9 +2398,11 @@ do
 			clickable = clickable,
 			target = target,
 			glow = nil,
-			grad = nil,
-			cur = 0.5,
+			spot = nil,
+			curX = 0.5,
+			curY = 0.5,
 			fadeTween = nil,
+			showToken = 0,
 		}
 
 		clickable.MouseEnter:Connect(function()
@@ -2354,12 +2415,13 @@ do
 				return
 			end
 			EnsureGlow(rec)
-			local frac = GetMouseFrac(target)
-			if frac then
-				rec.cur = frac
-				if rec.grad then
-					rec.grad.Offset = Vector2.new(frac - 0.5, 0)
-				end
+			-- the light is born right under the cursor (it only glides while the cursor moves)
+			local fx, fy = GetMouseFrac(target)
+			if fx and fy then
+				rec.curX, rec.curY = fx, fy
+			end
+			if rec.spot then
+				rec.spot.Position = UDim2.new(rec.curX, 0, rec.curY, 0)
 			end
 			activeGlows[rec] = true
 			FadeGlow(rec, true)
@@ -2375,10 +2437,13 @@ do
 			if not rec.target.Parent or IsBlockedByOverlay(rec.clickable) then
 				Deactivate(rec)
 			else
-				local frac = GetMouseFrac(rec.target)
-				if frac and rec.grad then
-					rec.cur = rec.cur + (frac - rec.cur) * math.min(1, dt * 18)
-					rec.grad.Offset = Vector2.new(rec.cur - 0.5, 0)
+				local fx, fy = GetMouseFrac(rec.target)
+				local spot = rec.spot
+				if fx and fy and spot then
+					local k = math.min(1, dt * 20)
+					rec.curX = rec.curX + (fx - rec.curX) * k
+					rec.curY = rec.curY + (fy - rec.curY) * k
+					spot.Position = UDim2.new(rec.curX, 0, rec.curY, 0)
 				end
 			end
 		end
@@ -2626,7 +2691,7 @@ if EnableBlurUI then
 				SetGlassTransparency(1)
 				return
 			end
-			local c = math.min(MainCornerRadius * scale * 0.7, (x1 - x0) / 2, (y1 - y0) / 2)
+			local c = math.min(MainCorner.CornerRadius.Offset * scale * 0.7, (x1 - x0) / 2, (y1 - y0) / 2)
 			PlaceRect(cam, glassParts[1], planeOrigin, look, x0 + c, y0, x1 - c, y1)
 			PlaceRect(cam, glassParts[2], planeOrigin, look, x0, y0 + c, x0 + c, y1 - c)
 			PlaceRect(cam, glassParts[3], planeOrigin, look, x1 - c, y0 + c, x1, y1 - c)
@@ -4156,7 +4221,7 @@ end
 -- ==========================================
 -- TITLE BAR AND CONTROLS BAR
 -- ==========================================
-local controlsWidth = HideSearchBar and 74 or 228
+local controlsWidth = HideSearchBar and 104 or 258 -- room for 3 buttons: minimize, fullscreen, close
 local barGap = 8
 local initialTitleW = math.max(150, targetW - controlsWidth - barGap - 16)
 
@@ -4267,7 +4332,7 @@ TagsLayout.Parent = TagsHolder
 local MinimizeBtn = Instance.new("TextButton")
 MinimizeBtn.Name = "MinimizeBtn"
 MinimizeBtn.Size = UDim2.new(0, 26, 0, 26)
-MinimizeBtn.Position = UDim2.new(1, -62, 0.5, -13)
+MinimizeBtn.Position = UDim2.new(1, -92, 0.5, -13)
 MinimizeBtn.BackgroundColor3 = ThemeState.MinBtnBg
 MinimizeBtn.BackgroundTransparency = ComputeAlphaTransparency(cardTransp, ThemeAlphaState.MinBtnBg)
 MinimizeBtn.Text = "-"
@@ -4345,7 +4410,7 @@ if not HideSearchBar then
 	local searchContainer = Instance.new("Frame")
 	searchContainer.Name = "SearchBoxWrapper"
 	searchContainer.Size = UDim2.new(0, 146, 0, 26)
-	searchContainer.Position = UDim2.new(1, -214, 0.5, -13)
+	searchContainer.Position = UDim2.new(1, -244, 0.5, -13)
 	searchContainer.BackgroundColor3 = ThemeState.SidebarCard
 	searchContainer.BackgroundTransparency = cardTransp
 	searchContainer.BorderSizePixel = 0
@@ -4816,7 +4881,7 @@ if SearchBox then
 end
 
 local draggingState = { value = false }
-local resizingState = { value = false }
+local resizingState = { value = false, fullscreen = false } -- fullscreen: read by SoftDrag and the resize corner
 
 local BodyContainer = Instance.new("Frame")
 BodyContainer.Name = "BodyContainer"
@@ -4838,7 +4903,7 @@ local softSpeed = 8.5
 
 local function BindSoftDragSurface(surface: GuiObject)
 	surface.InputBegan:Connect(function(input)
-		if resizingState.value then
+		if resizingState.value or resizingState.fullscreen then
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -5589,7 +5654,7 @@ BindSoftDragSurface(BottomEmergencyLineBtn)
 
 local function SyncSplitBarsAndBottomLine(winWidth: number?, animate: boolean)
 	local totalW = winWidth or MainFrame.Size.X.Offset
-	local rightBlockW = HideSearchBar and 74 or 228
+	local rightBlockW = HideSearchBar and 104 or 258
 	local gap = 8
 	local leftBlockW = math.max(130, totalW - rightBlockW - gap - 16)
 	local rightBlockX = 8 + leftBlockW + gap
@@ -5622,7 +5687,8 @@ end
 local function RecenterWindowSmooth()
 	local w = MainFrame.Size.X.Offset
 	local h = MainFrame.Size.Y.Offset
-	local targetCenterPos = UDim2.new(0.5, -(w / 2), 0.5, -(h / 2) + verticalOffsetPx)
+	local targetCenterPos = resizingState.fullscreen and UDim2.new(0, 0, 0, 0)
+		or UDim2.new(0.5, -(w / 2), 0.5, -(h / 2) + verticalOffsetPx)
 	if isHidden then
 		isHidden = false
 		PlayWindowOpenAnimation()
@@ -5741,12 +5807,13 @@ if IsResizable then
 	-- Resize curve OUTSIDE the bottom-right corner (a rounded "L" with round tips).
 	-- It lives in the ScreenGui (not inside the window) and follows MainFrame, so it always stays above
 	-- any modal and is not clipped by the window.
-	local CURVE_OFFSET = 9 -- distance from the line to the window edge
-	local CURVE_RADIUS = 15 -- radius of the curve (center of the line)
+	local CURVE_OFFSET = 6 -- distance from the line to the window edge (smaller = closer to the corner)
+	local CURVE_RADIUS = MainCornerRadius + CURVE_OFFSET -- concentric with the window's CornerUI: same curvature as MainCorner
 	local CURVE_STUB = 8 -- length of the straight segments
 	local CURVE_T = 3.5 -- thickness
 	local GRIP_IN = 26 -- how far the clickable area extends into the window
 	local GRIP_SIZE = 46
+	local CURVE_PAD = CURVE_STUB + 4 -- extra room inside the CanvasGroup so the straight segments are not clipped
 	local CURVE_COLOR = Color3.fromRGB(196, 198, 206)
 	local CURVE_BASE_TRANSP = 0.4
 	local CURVE_HOVER_TRANSP = 0.08
@@ -5796,14 +5863,15 @@ if IsResizable then
 
 	-- CanvasGroup: all pieces are painted opaque and the transparency is applied to the group (no denser areas)
 	local CurveGroup = Instance.new("CanvasGroup")
-	CurveGroup.Size = UDim2.new(1, 0, 1, 0)
+	CurveGroup.Position = UDim2.new(0, -CURVE_PAD, 0, -CURVE_PAD)
+	CurveGroup.Size = UDim2.new(1, CURVE_PAD, 1, CURVE_PAD)
 	CurveGroup.BackgroundTransparency = 1
 	CurveGroup.GroupTransparency = CURVE_BASE_TRANSP
 	CurveGroup.ZIndex = 1000
 	CurveGroup.Active = false
 	CurveGroup.Parent = ResizeGrip
 
-	local lineCenter = GRIP_IN + CURVE_OFFSET -- (local) position of the straight line
+	local lineCenter = GRIP_IN + CURVE_OFFSET + CURVE_PAD -- (local to CurveGroup) position of the straight line
 	local arcCx = lineCenter - CURVE_RADIUS -- (local) center of the arc
 	local arcCy = lineCenter - CURVE_RADIUS
 	local innerR = CURVE_RADIUS - CURVE_T / 2
@@ -5865,7 +5933,7 @@ if IsResizable then
 		if not MainFrame or not MainFrame.Parent then
 			return
 		end
-		local showGrip = MainFrame.Visible and not isHidden and not isMinimized and MainFrame.GroupTransparency < 0.98
+		local showGrip = MainFrame.Visible and not isHidden and not isMinimized and not resizingState.fullscreen and MainFrame.GroupTransparency < 0.98
 		if ResizeGrip.Visible ~= showGrip then
 			ResizeGrip.Visible = showGrip
 		end
@@ -5884,7 +5952,7 @@ if IsResizable then
 	local startSize = finalSize
 
 	local function BeginResize(input: InputObject)
-		if not isMinimized and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+		if not isMinimized and not resizingState.fullscreen and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
 			resizingState.value = true
 			draggingState.value = false
 			resizeStart = input.Position
@@ -6057,6 +6125,187 @@ function WindowFunctions:Popup(PopConfig: any)
 	ShowPopupModal(PopConfig)
 end
 WindowFunctions.CreatePopup = WindowFunctions.Popup
+
+-- ==========================================
+-- FULLSCREEN BUTTON (between Minimize and Close)
+-- Click: the window fills the whole screen. Click again: it goes back to the size AND position it had before.
+-- API: Window:SetFullscreen(true/false), Window:ToggleFullscreen(), Window:IsFullscreen()
+-- The state lives in resizingState.fullscreen (SoftDrag and the resize corner read it).
+-- ==========================================
+do
+	local FullscreenBtn = Instance.new("TextButton")
+	FullscreenBtn.Name = "FullscreenBtn"
+	FullscreenBtn.Size = UDim2.new(0, 26, 0, 26)
+	FullscreenBtn.Position = UDim2.new(1, -62, 0.5, -13)
+	FullscreenBtn.BackgroundColor3 = ThemeState.MinBtnBg
+	FullscreenBtn.BackgroundTransparency = ComputeAlphaTransparency(cardTransp, ThemeAlphaState.MinBtnBg)
+	FullscreenBtn.Text = ""
+	FullscreenBtn.AutoButtonColor = false
+	FullscreenBtn.ZIndex = 12
+	FullscreenBtn.Parent = TopControlsBar
+
+	local FullscreenCorner = Instance.new("UICorner")
+	FullscreenCorner.CornerRadius = UDim.new(0, ButtonCornerRadius)
+	FullscreenCorner.Parent = FullscreenBtn
+	ApplyHoverBrighten(FullscreenBtn, FullscreenBtn, function()
+		return ThemeState.MinBtnBg
+	end, 0.16, 0.15)
+
+	-- Icons drawn with frames (no remote assets): a square (enter) and two overlapped squares (exit)
+	local iconStrokes: { UIStroke } = {}
+	local iconBars: { Frame } = {}
+
+	local function MakeSquare(parent: Instance, x: number, y: number, size: number)
+		local sq = Instance.new("Frame")
+		sq.Size = UDim2.new(0, size, 0, size)
+		sq.Position = UDim2.new(0, x, 0, y)
+		sq.BackgroundTransparency = 1
+		sq.BorderSizePixel = 0
+		sq.ZIndex = 13
+		sq.Parent = parent
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 2)
+		c.Parent = sq
+		local st = Instance.new("UIStroke")
+		st.Color = ThemeState.TextColor
+		st.Thickness = 1.5
+		st.Parent = sq
+		iconStrokes[#iconStrokes + 1] = st
+	end
+
+	local function MakeBar(parent: Instance, x: number, y: number, w: number, h: number)
+		local bar = Instance.new("Frame")
+		bar.Size = UDim2.new(0, w, 0, h)
+		bar.Position = UDim2.new(0, x, 0, y)
+		bar.BackgroundColor3 = ThemeState.TextColor
+		bar.BorderSizePixel = 0
+		bar.ZIndex = 13
+		bar.Parent = parent
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, 1)
+		c.Parent = bar
+		iconBars[#iconBars + 1] = bar
+	end
+
+	local IconMax = Instance.new("Frame")
+	IconMax.Name = "IconEnterFullscreen"
+	IconMax.Size = UDim2.new(0, 14, 0, 14)
+	IconMax.Position = UDim2.new(0.5, -7, 0.5, -7)
+	IconMax.BackgroundTransparency = 1
+	IconMax.ZIndex = 13
+	IconMax.Parent = FullscreenBtn
+	MakeSquare(IconMax, 1, 1, 11)
+
+	local IconRestore = Instance.new("Frame")
+	IconRestore.Name = "IconExitFullscreen"
+	IconRestore.Size = UDim2.new(0, 14, 0, 14)
+	IconRestore.Position = UDim2.new(0.5, -7, 0.5, -7)
+	IconRestore.BackgroundTransparency = 1
+	IconRestore.Visible = false
+	IconRestore.ZIndex = 13
+	IconRestore.Parent = FullscreenBtn
+	MakeSquare(IconRestore, 1, 5, 8) -- front square
+	MakeBar(IconRestore, 4, 0, 9, 1.5) -- back square: top edge
+	MakeBar(IconRestore, 11.5, 0, 1.5, 9) -- back square: right edge
+
+	BindTheme(function()
+		FullscreenBtn.BackgroundColor3 = ThemeState.MinBtnBg
+		FullscreenBtn.BackgroundTransparency = ComputeAlphaTransparency(cardTransp, ThemeAlphaState.MinBtnBg)
+		for _, st in ipairs(iconStrokes) do
+			st.Color = ThemeState.TextColor
+		end
+		for _, bar in ipairs(iconBars) do
+			bar.BackgroundColor3 = ThemeState.TextColor
+		end
+	end)
+
+	local FS_INFO = TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	local savedSize: UDim2? = nil
+	local savedPos: UDim2? = nil
+
+	-- The frosted layer has its own corner: both go square together while fullscreen
+	local sheenCorner: UICorner? = nil
+	local sheenLayer = MainFrame:FindFirstChild("FrostSheenLayer")
+	if sheenLayer then
+		sheenCorner = sheenLayer:FindFirstChildOfClass("UICorner")
+	end
+
+	local function TweenCorners(radius: number)
+		local goal = { CornerRadius = UDim.new(0, radius) }
+		TweenService:Create(MainCorner, FS_INFO, goal):Play()
+		if sheenCorner then
+			TweenService:Create(sheenCorner, FS_INFO, goal):Play()
+		end
+	end
+
+	-- Window size = the whole ScreenGui (IgnoreGuiInset is on, so that is the full screen), placed at (0, 0)
+	local function ApplyFullscreenLayout(animate: boolean)
+		local scr = ScreenGui.AbsoluteSize
+		local w = math.floor(scr.X)
+		local h = math.floor(scr.Y)
+		expandedSize = UDim2.new(0, w, 0, h)
+		softTargetPos = UDim2.new(0, 0, 0, 0)
+		TweenService:Create(MainFrame, FS_INFO, {
+			Size = isMinimized and UDim2.new(0, w, 0, 52) or expandedSize,
+		}):Play()
+		SyncSplitBarsAndBottomLine(w, animate)
+	end
+
+	local function SetFullscreen(v: boolean)
+		if v == resizingState.fullscreen then
+			return
+		end
+		-- If it was minimized, expand it first so the size we save / restore is the real window size
+		if isMinimized then
+			isMinimized = false
+			BodyContainer.Visible = true
+		end
+		if v then
+			savedSize = expandedSize
+			savedPos = softTargetPos
+			resizingState.fullscreen = true
+			draggingState.value = false
+			BottomEmergencyLineBtn.Visible = false
+			TweenCorners(0)
+			ApplyFullscreenLayout(true)
+		else
+			resizingState.fullscreen = false
+			local backSize: UDim2 = savedSize or finalSize
+			expandedSize = backSize
+			softTargetPos = savedPos or centeredPos
+			TweenService:Create(MainFrame, FS_INFO, { Size = backSize }):Play()
+			SyncSplitBarsAndBottomLine(backSize.X.Offset, true)
+			BottomEmergencyLineBtn.Visible = true
+			TweenCorners(MainCornerRadius)
+		end
+		IconMax.Visible = not resizingState.fullscreen
+		IconRestore.Visible = resizingState.fullscreen
+	end
+
+	FullscreenBtn.MouseButton1Click:Connect(function()
+		if IsBlockedByOverlay(FullscreenBtn) then
+			return
+		end
+		SetFullscreen(not resizingState.fullscreen)
+	end)
+
+	-- If the screen changes size while fullscreen, the window follows it
+	TrackConn(ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		if resizingState.fullscreen then
+			ApplyFullscreenLayout(false)
+		end
+	end))
+
+	function WindowFunctions:SetFullscreen(v: boolean)
+		SetFullscreen(v == true)
+	end
+	function WindowFunctions:ToggleFullscreen()
+		SetFullscreen(not resizingState.fullscreen)
+	end
+	function WindowFunctions:IsFullscreen(): boolean
+		return resizingState.fullscreen == true
+	end
+end
 
 local HasActiveTab = false
 local AllTabEntries: { any } = {}
@@ -8909,14 +9158,38 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		MultiConfig = typeof(MultiConfig) == "table" and MultiConfig or {}
 		local tabNames: { string } = type(MultiConfig.Tabs) == "table" and MultiConfig.Tabs or { "Tab 1", "Tab 2" }
 
+		-- Host: this is what the page layout (and the slide-in entrance animation) moves around.
+		-- The bar lives inside it, so it can slide down freely (sticky) without fighting the layout or the tweens.
+		local multiBarHost = Instance.new("Frame")
+		multiBarHost.Name = "MultiTabsBarHost"
+		multiBarHost.Size = UDim2.new(1, 0, 0, 32)
+		multiBarHost.BackgroundTransparency = 1
+		multiBarHost.BorderSizePixel = 0
+		multiBarHost.ZIndex = 20 -- above the page elements it floats over while stuck
+		multiBarHost.Parent = containerFrame
+
+		-- Opaque backing behind the bar: it fades in only while the bar is stuck, so the content that scrolls
+		-- underneath does not show through the (translucent) bar.
+		local stickyBacking = Instance.new("Frame")
+		stickyBacking.Name = "StickyBacking"
+		stickyBacking.Size = UDim2.new(1, 0, 0, 32)
+		stickyBacking.BackgroundColor3 = ThemeState.ContentBg
+		stickyBacking.BackgroundTransparency = 1
+		stickyBacking.BorderSizePixel = 0
+		stickyBacking.ZIndex = 20
+		stickyBacking.Parent = multiBarHost
+		local stickyBackingC = Instance.new("UICorner")
+		stickyBackingC.CornerRadius = UDim.new(0, 12)
+		stickyBackingC.Parent = stickyBacking
+
 		local multiBar = Instance.new("Frame")
 		multiBar.Name = "MultiTabsBar"
 		multiBar.Size = UDim2.new(1, 0, 0, 32)
 		multiBar.BackgroundColor3 = ThemeState.SubCardBg
 		multiBar.BackgroundTransparency = math.clamp(cardTransp + 0.08, 0.08, 0.85)
 		multiBar.BorderSizePixel = 0
-		multiBar.ZIndex = 8
-		multiBar.Parent = containerFrame
+		multiBar.ZIndex = 21
+		multiBar.Parent = multiBarHost
 
 		local barCorner = Instance.new("UICorner")
 		barCorner.CornerRadius = UDim.new(0, 12)
@@ -8988,6 +9261,99 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		multiContentHolder.BackgroundTransparency = 1
 		multiContentHolder.ZIndex = 8
 		multiContentHolder.Parent = containerFrame
+
+		-- ==========================================
+		-- STICKY BAR: stays pinned to the top of the tab's scroll area while the page scrolls down, so you can
+		-- switch sub-tab without scrolling back up. Turn it off with CreateMultiTabs({ Sticky = false }).
+		-- The bar's natural position inside the canvas (stickyHostY) is only recomputed when the layout changes;
+		-- while scrolling only CanvasPosition is read, so the bar never lags a frame behind the scroll.
+		-- ==========================================
+		local stickyWanted = MultiConfig.Sticky ~= false
+		local stickyScroller: ScrollingFrame? = nil
+		local stickyHooked: ScrollingFrame? = nil
+		local stickyAllowed = false
+		local stickyReady = false
+		local stickyHostY = 0 -- Y of the bar inside the scroll canvas (when not stuck)
+		local stickyEndY = 0 -- Y of the bottom of this multi-tabs content inside the scroll canvas
+
+		local function ApplySticky(offsetLocal: number)
+			offsetLocal = math.floor(offsetLocal + 0.5)
+			if multiBar.Position.Y.Offset ~= offsetLocal then
+				multiBar.Position = UDim2.fromOffset(0, offsetLocal)
+				stickyBacking.Position = UDim2.fromOffset(0, offsetLocal)
+			end
+			stickyBacking.BackgroundTransparency = 1 - math.clamp(offsetLocal / 4, 0, 1) * 0.96
+		end
+
+		local function UpdateSticky()
+			local sc = stickyScroller
+			if not (stickyWanted and stickyAllowed and stickyReady and sc) then
+				ApplySticky(0)
+				return
+			end
+			if not sc.Visible then
+				return
+			end
+			local k = math.max(MainScale.Scale, 0.01)
+			-- never go past the end of this multi-tabs content (the bar stops with it)
+			local maxOff = math.max(0, stickyEndY - stickyHostY - multiBar.AbsoluteSize.Y)
+			local off = math.clamp(sc.CanvasPosition.Y - stickyHostY, 0, maxOff)
+			ApplySticky(off / k)
+		end
+
+		local function RefreshSticky()
+			local sc = stickyScroller
+			if not sc or not sc.Visible then
+				return
+			end
+			local canvasY = sc.CanvasPosition.Y
+			local viewTop = sc.AbsolutePosition.Y
+			stickyHostY = (multiBarHost.AbsolutePosition.Y - viewTop) + canvasY
+			stickyEndY = (multiContentHolder.AbsolutePosition.Y - viewTop) + canvasY + multiContentHolder.AbsoluteSize.Y
+			stickyReady = true
+			UpdateSticky()
+		end
+
+		local function SetupSticky()
+			if not stickyWanted then
+				return
+			end
+			local sc = multiBarHost:FindFirstAncestorWhichIsA("ScrollingFrame")
+			stickyScroller = sc
+			stickyReady = false
+			if not sc then
+				stickyAllowed = false
+				ApplySticky(0)
+				return
+			end
+			-- A clipped container between the bar and the scroll area (e.g. a Section) would cut the bar off: no sticky there
+			stickyAllowed = true
+			local p: Instance? = multiBarHost.Parent
+			while p and p ~= sc do
+				if p:IsA("GuiObject") and (p.ClipsDescendants or p:IsA("CanvasGroup")) then
+					stickyAllowed = false
+					break
+				end
+				p = p.Parent
+			end
+			if stickyHooked ~= sc then
+				stickyHooked = sc
+				TrackConn(sc:GetPropertyChangedSignal("CanvasPosition"):Connect(UpdateSticky))
+				TrackConn(sc:GetPropertyChangedSignal("AbsolutePosition"):Connect(RefreshSticky))
+				TrackConn(sc:GetPropertyChangedSignal("AbsoluteSize"):Connect(RefreshSticky))
+				TrackConn(sc:GetPropertyChangedSignal("Visible"):Connect(function()
+					task.defer(RefreshSticky)
+				end))
+			end
+			RefreshSticky()
+		end
+
+		TrackConn(multiBarHost:GetPropertyChangedSignal("AbsolutePosition"):Connect(RefreshSticky))
+		TrackConn(multiContentHolder:GetPropertyChangedSignal("AbsoluteSize"):Connect(RefreshSticky))
+		TrackConn(multiBarHost.AncestryChanged:Connect(function()
+			task.defer(SetupSticky)
+		end))
+		task.defer(SetupSticky)
 
 		local subTabButtons: { { Btn: TextButton, Name: string } } = {}
 		local subTabPages: { [string]: Frame } = {}
@@ -9199,6 +9565,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 
 		BindTheme(function()
 			multiBar.BackgroundColor3 = ThemeState.SubCardBg
+			stickyBacking.BackgroundColor3 = ThemeState.ContentBg
 			hoverPill.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.06)
 			activePill.BackgroundColor3 = ThemeState.CardBg
 			activeLine.BackgroundColor3 = ThemeState.AccentLine
