@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.74
+-- ELGATO UI LIBRARY - V4.75
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -1274,6 +1274,18 @@ ElGatoLib.ApplyGradient = function(inst: any, gradient: any): boolean
 	end
 	GradKit.ApplyToSwatch(inst, g, Color3.new(1, 1, 1), 1)
 	return true
+end
+
+-- True if the pointer (mouse, or the last touch) is over a GUI object. originOffset = GetGuiOriginOffset().
+-- The "click on the dark backdrop = close" buttons of every window use it, so touching anything INSIDE a window
+-- (colorpicker, confirmations, popups, etc.) can never close it, even if the input reaches the backdrop button underneath.
+local function PointerIsOverGui(obj: GuiObject, originOffset: Vector2): boolean
+	local m = UserInputService:GetMouseLocation()
+	local x = m.X - originOffset.X
+	local y = m.Y - originOffset.Y
+	local pos = obj.AbsolutePosition
+	local size = obj.AbsoluteSize
+	return x >= pos.X and x <= pos.X + size.X and y >= pos.Y and y <= pos.Y + size.Y
 end
 
 local function MeasureWrappedTextHeight(textStr: string, fontEnum: Enum.Font, textSize: number, maxWidth: number): number
@@ -3435,7 +3447,12 @@ do
 
 		closeXBtn.MouseButton1Click:Connect(CloseWindow)
 		closeBtn.MouseButton1Click:Connect(CloseWindow)
-		blockerBtn.MouseButton1Click:Connect(CloseWindow)
+		blockerBtn.MouseButton1Click:Connect(function()
+			if PointerIsOverGui(card, GetGuiOriginOffset()) then
+				return
+			end
+			CloseWindow()
+		end)
 
 		TrackConn(UserInputService.InputBegan:Connect(function(inp)
 			if not backdrop.Visible or closing or not IsTopPicker(token) then
@@ -5141,6 +5158,9 @@ do
 		end)
 		-- Click on the dark backdrop = Cancel
 		blockerBtn.MouseButton1Click:Connect(function()
+			if PointerIsOverGui(PickerCard, GetGuiOriginOffset()) then
+				return
+			end
 			CloseColorPickerModal(false)
 		end)
 		applyPickerBtn.MouseButton1Click:Connect(function()
@@ -6421,6 +6441,9 @@ confirmOutsideBtn.AutoButtonColor = false
 confirmOutsideBtn.ZIndex = 50
 confirmOutsideBtn.Parent = cOverlay
 confirmOutsideBtn.MouseButton1Click:Connect(function()
+	if PointerIsOverGui(ConfirmBox, GetGuiOriginOffset()) then
+		return
+	end
 	if cOverlay.Visible and ConfirmBox.GroupTransparency < 0.5 then
 		HideConfirmModal(nil)
 	end
@@ -6684,6 +6707,9 @@ popupOutsideBtn.AutoButtonColor = false
 popupOutsideBtn.ZIndex = 75
 popupOutsideBtn.Parent = pOverlay
 popupOutsideBtn.MouseButton1Click:Connect(function()
+	if PointerIsOverGui(PopupCard, GetGuiOriginOffset()) then
+		return
+	end
 	if pOverlay.Visible and PopupCard.GroupTransparency < 0.5 then
 		ClosePopupModal(false)
 	end
