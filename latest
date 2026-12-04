@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.69
+-- ELGATO UI LIBRARY - V4.74
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -136,6 +136,30 @@ CustomColorsEmpty = "Todavía no creaste colores personalizados",
 CustomColorsEmptyHint = "Tocá el botón + para crear uno",
 CustomColorSaved = "¡Color guardado!",
 CustomColorDelete = "Eliminar",
+GradientMode = "Gradient mode",
+GradientModeDesc = "Blend up to 4 colors",
+GradientLockedTheme = "Not available for theme colors",
+GradientDirection = "Direction",
+GradientHorizontal = "Horizontal",
+GradientVertical = "Vertical",
+GradientColors = "Colors",
+GradientStops = "Stops",
+GradientReverse = "Reverse",
+GradientEven = "Even spacing",
+ColorSettingsTitle = "Picker settings",
+ColorSettingsGradient = "Gradient",
+ColorSettingsPicker = "Picker",
+ColorReadout = "Color readout",
+ColorSnap = "Snap step",
+ColorSnapOff = "Off",
+ColorQuickColors = "Quick colors",
+ColorShowHint = "Shortcut hint",
+ColorCopy = "Copy",
+ColorCopyColor = "Copy color",
+ColorCopyGradient = "Copy gradient",
+ColorCopied = "Copied!",
+ColorCopyFailed = "Copy not supported",
+ColorSettingsReset = "Reset picker settings",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Tema guardado",
 BaseThemeNoOverwrite = "El tema base no se puede sobrescribir. Creá uno nuevo.",
@@ -255,6 +279,30 @@ CustomColorsEmpty = "You haven't created any custom colors yet",
 CustomColorsEmptyHint = "Press the + button to create one",
 CustomColorSaved = "Color saved!",
 CustomColorDelete = "Delete",
+GradientMode = "Gradient mode",
+GradientModeDesc = "Blend up to 4 colors",
+GradientLockedTheme = "Not available for theme colors",
+GradientDirection = "Direction",
+GradientHorizontal = "Horizontal",
+GradientVertical = "Vertical",
+GradientColors = "Colors",
+GradientStops = "Stops",
+GradientReverse = "Reverse",
+GradientEven = "Even spacing",
+ColorSettingsTitle = "Picker settings",
+ColorSettingsGradient = "Gradient",
+ColorSettingsPicker = "Picker",
+ColorReadout = "Color readout",
+ColorSnap = "Snap step",
+ColorSnapOff = "Off",
+ColorQuickColors = "Quick colors",
+ColorShowHint = "Shortcut hint",
+ColorCopy = "Copy",
+ColorCopyColor = "Copy color",
+ColorCopyGradient = "Copy gradient",
+ColorCopied = "Copied!",
+ColorCopyFailed = "Copy not supported",
+ColorSettingsReset = "Reset picker settings",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Theme saved",
 BaseThemeNoOverwrite = "The base theme can't be overwritten. Create a new one.",
@@ -1031,6 +1079,201 @@ math.clamp(b, 0, 1)
 end
 end
 return nil
+end
+
+-- ==========================================
+-- GRADIENT KIT: colors made of 2 to 4 stops, horizontal or vertical (used by the colorpickers)
+-- Runtime shape: { Direction = "Horizontal" | "Vertical", Rotation = 0 | 90, Stops = { { Pos, Color, Alpha } },
+--   Colors = { Color3 }, ColorSequence = ColorSequence, TransparencySequence = NumberSequence }
+-- ==========================================
+local GradKit: { [string]: any } = {}
+GradKit.MaxStops = 4
+GradKit.MinGap = 0.01
+
+function GradKit.NormalizeDirection(raw: any): string
+	local s = string.lower(tostring(raw or ""))
+	if s == "vertical" or s == "v" or s == "y" or s == "down" or s == "updown" or s == "top" then
+		return "Vertical"
+	end
+	return "Horizontal"
+end
+
+-- Accepts { Direction?, Stops = { { Pos?, Color, Alpha? } } } or { Direction?, Colors = { Color3, ... } }
+-- (the Gradient option of CreateColorPicker). Returns nil if there are fewer than 2 valid colors.
+function GradKit.Normalize(raw: any): any?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local source: any = raw.Stops
+	if type(source) ~= "table" then
+		source = raw.Colors
+	end
+	if type(source) ~= "table" then
+		return nil
+	end
+
+	local list: { any } = {}
+	for _, item in ipairs(source) do
+		if #list >= GradKit.MaxStops then
+			break
+		end
+		local col: Color3? = nil
+		local pos: number? = nil
+		local alpha = 1
+		if typeof(item) == "Color3" then
+			col = item
+		elseif type(item) == "table" then
+			if typeof(item.Color) == "Color3" then
+				col = item.Color
+			else
+				col = DeserializeColor3(item.Color)
+			end
+			pos = tonumber(item.Pos)
+			alpha = math.clamp(tonumber(item.Alpha) or 1, 0, 1)
+		end
+		if col then
+			list[#list + 1] = { Pos = pos, Color = col, Alpha = alpha }
+		end
+	end
+
+	local n = #list
+	if n < 2 then
+		return nil
+	end
+
+	-- positions: kept (sorted) if every stop has one, otherwise spread evenly
+	local hasAllPos = true
+	for _, st in ipairs(list) do
+		if st.Pos == nil then
+			hasAllPos = false
+		end
+	end
+	if hasAllPos then
+		table.sort(list, function(a, b)
+			return a.Pos < b.Pos
+		end)
+	else
+		for i, st in ipairs(list) do
+			st.Pos = (i - 1) / (n - 1)
+		end
+	end
+	list[1].Pos = 0
+	list[n].Pos = 1
+	for i = 2, n - 1 do
+		local lo = list[i - 1].Pos + GradKit.MinGap
+		local hi = 1 - GradKit.MinGap * (n - i + 1)
+		list[i].Pos = math.clamp(list[i].Pos, lo, hi)
+	end
+
+	local stops, colors, colorKeys, alphaKeys = {}, {}, {}, {}
+	for i, st in ipairs(list) do
+		stops[i] = { Pos = st.Pos, Color = st.Color, Alpha = st.Alpha }
+		colors[i] = st.Color
+		colorKeys[i] = ColorSequenceKeypoint.new(st.Pos, st.Color)
+		alphaKeys[i] = NumberSequenceKeypoint.new(st.Pos, math.clamp(1 - st.Alpha, 0, 1))
+	end
+	local direction = GradKit.NormalizeDirection(raw.Direction)
+	return {
+		Direction = direction,
+		Rotation = direction == "Vertical" and 90 or 0,
+		Stops = stops,
+		Colors = colors,
+		ColorSequence = ColorSequence.new(colorKeys),
+		TransparencySequence = NumberSequence.new(alphaKeys),
+	}
+end
+
+-- Plain data (safe for JSON): colors become { R, G, B }
+function GradKit.Serialize(g: any): any?
+	if type(g) ~= "table" or type(g.Stops) ~= "table" then
+		return nil
+	end
+	local stops = {}
+	for i, st in ipairs(g.Stops) do
+		stops[i] = { Pos = st.Pos, Color = SerializeColor3(st.Color), Alpha = st.Alpha }
+	end
+	return { Direction = g.Direction, Stops = stops }
+end
+
+function GradKit.Deserialize(data: any): any?
+	return GradKit.Normalize(data)
+end
+
+function GradKit.Equal(a: any, b: any): boolean
+	if a == nil and b == nil then
+		return true
+	end
+	if a == nil or b == nil then
+		return false
+	end
+	if a.Direction ~= b.Direction or #a.Stops ~= #b.Stops then
+		return false
+	end
+	for i, sa in ipairs(a.Stops) do
+		local sb = b.Stops[i]
+		if math.abs(sa.Pos - sb.Pos) > 0.002 or math.abs(sa.Alpha - sb.Alpha) > 0.005 then
+			return false
+		end
+		if ColorToHex(sa.Color) ~= ColorToHex(sb.Color) then
+			return false
+		end
+	end
+	return true
+end
+
+-- "Horizontal: #FF0000 0%, #0000FF 100%"
+function GradKit.ToText(g: any): string
+	local parts = {}
+	for _, st in ipairs(g.Stops) do
+		parts[#parts + 1] = string.format("%s %d%%", ColorToHex(st.Color), math.floor(st.Pos * 100 + 0.5))
+	end
+	return g.Direction .. ": " .. table.concat(parts, ", ")
+end
+
+-- Paints a swatch-like GuiObject: a gradient (UIGradient named "CPGradient") or a flat color with alpha
+function GradKit.ApplyToSwatch(inst: GuiObject, g: any, color: Color3, alpha: number, maxTransparency: number?)
+	local maxT = maxTransparency or 1
+	local grad: any = inst:FindFirstChild("CPGradient")
+	if g then
+		inst.BackgroundColor3 = Color3.new(1, 1, 1)
+		inst.BackgroundTransparency = 0
+		if not grad or not grad:IsA("UIGradient") then
+			grad = Instance.new("UIGradient")
+			grad.Name = "CPGradient"
+			grad.Parent = inst
+		end
+		local keys = {}
+		for i, st in ipairs(g.Stops) do
+			keys[i] = NumberSequenceKeypoint.new(st.Pos, math.clamp(1 - st.Alpha, 0, maxT))
+		end
+		grad.Color = g.ColorSequence
+		grad.Transparency = NumberSequence.new(keys)
+		grad.Rotation = g.Rotation
+	else
+		if grad then
+			grad:Destroy()
+		end
+		inst.BackgroundColor3 = color
+		inst.BackgroundTransparency = math.clamp(1 - alpha, 0, maxT)
+	end
+end
+
+-- Public helper: ElGatoLib.ApplyGradient(guiObject, gradient) paints a GuiObject with the gradient a colorpicker returned
+-- (4th argument of its Callback / :GetGradient()). With nil it removes the gradient. Returns true if one was applied.
+ElGatoLib.ApplyGradient = function(inst: any, gradient: any): boolean
+	if typeof(inst) ~= "Instance" or not inst:IsA("GuiObject") then
+		return false
+	end
+	local g = GradKit.Normalize(gradient)
+	if not g then
+		local old = inst:FindFirstChild("CPGradient")
+		if old then
+			old:Destroy()
+		end
+		return false
+	end
+	GradKit.ApplyToSwatch(inst, g, Color3.new(1, 1, 1), 1)
+	return true
 end
 
 local function MeasureWrappedTextHeight(textStr: string, fontEnum: Enum.Font, textSize: number, maxWidth: number): number
@@ -2786,7 +3029,7 @@ end)
 -- ==========================================
 -- COLORPICKER MODAL (WITH REAL ALPHA APPLIED)
 -- ==========================================
-local OpenColorPickerModal: ((string, Color3, number, ((Color3, number) -> ())?, Color3?, number?) -> ())? = nil
+local OpenColorPickerModal: ((string, Color3, number, ((Color3, number, any?) -> ())?, Color3?, number?, any?, boolean?, any?) -> ())? = nil
 
 do
 	local PICKER_W = 456
@@ -2815,6 +3058,16 @@ do
 		return st
 	end
 
+	local function AddBorder(inst: Instance, col: Color3, thickness: number, transparency: number?)
+		local st = Instance.new("UIStroke")
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Color = col
+		st.Thickness = thickness
+		st.Transparency = transparency or 0
+		st.Parent = inst
+		return st
+	end
+
 	local function TwoToneGradient(parent: Instance)
 		local g = Instance.new("UIGradient")
 		g.Color = ColorSequence.new({
@@ -2830,7 +3083,7 @@ do
 	-- ==========================================
 	-- CUSTOM COLORS (saved in the workspace, with alpha)
 	-- ==========================================
-	local CustomColors: { { Color: Color3, Alpha: number } } = {}
+	local CustomColors: { { Color: Color3, Alpha: number, Gradient: any? } } = {}
 	local MAX_CUSTOM_COLORS = 120
 
 	-- Custom colors live in <Library>/PersonalizatedColors/PersonalizatedColors.json,
@@ -2851,7 +3104,11 @@ do
 	local function SaveCustomColors()
 		local list = {}
 		for _, entry in ipairs(CustomColors) do
-			list[#list + 1] = { Color = SerializeColor3(entry.Color), Alpha = entry.Alpha }
+			list[#list + 1] = {
+				Color = SerializeColor3(entry.Color),
+				Alpha = entry.Alpha,
+				Gradient = GradKit.Serialize(entry.Gradient),
+			}
 		end
 		pcall(SaveJsonFile, GetCustomColorsFolder(), GetCustomColorsPath(), { Colors = list })
 	end
@@ -2876,10 +3133,15 @@ do
 		if stored then
 			for _, item in ipairs(stored) do
 				local col = type(item) == "table" and DeserializeColor3(item.Color) or nil
+				local grad = type(item) == "table" and GradKit.Deserialize(item.Gradient) or nil
+				if not col and grad then
+					col = grad.Stops[1].Color
+				end
 				if col then
 					CustomColors[#CustomColors + 1] = {
 						Color = col,
 						Alpha = math.clamp(tonumber(item.Alpha) or 1, 0, 1),
+						Gradient = grad,
 					}
 				end
 			end
@@ -2889,15 +3151,20 @@ do
 		end
 	end
 
-	local function AddCustomColor(col: Color3, alpha: number)
+	local function AddCustomColor(col: Color3, alpha: number, gradient: any?)
 		local a = math.clamp(tonumber(alpha) or 1, 0, 1)
 		local hex = ColorToHex(col)
+		local grad = GradKit.Normalize(gradient)
 		for _, entry in ipairs(CustomColors) do
-			if ColorToHex(entry.Color) == hex and math.abs(entry.Alpha - a) < 0.005 then
+			if grad then
+				if GradKit.Equal(entry.Gradient, grad) then
+					return -- already exists
+				end
+			elseif entry.Gradient == nil and ColorToHex(entry.Color) == hex and math.abs(entry.Alpha - a) < 0.005 then
 				return -- already exists
 			end
 		end
-		CustomColors[#CustomColors + 1] = { Color = col, Alpha = a }
+		CustomColors[#CustomColors + 1] = { Color = col, Alpha = a, Gradient = grad }
 		if #CustomColors > MAX_CUSTOM_COLORS then
 			table.remove(CustomColors, 1)
 		end
@@ -2924,7 +3191,7 @@ do
 	-- ==========================================
 	-- "VIEW ALL COLORS" WINDOW (list of custom colors)
 	-- ==========================================
-	local function BuildAllColorsWindow(zBase: number, parentFrame: Instance, onPick: (Color3, number) -> ())
+	local function BuildAllColorsWindow(zBase: number, parentFrame: Instance, onPick: (Color3, number, any?) -> ())
 		local function Z(n: number): number
 			return n + zBase
 		end
@@ -3114,6 +3381,7 @@ do
 				sw.AutoButtonColor = false
 				sw.ZIndex = Z(68)
 				sw.Parent = cell
+				GradKit.ApplyToSwatch(sw, entry.Gradient, entry.Color, entry.Alpha, 1)
 				AddCorner(sw, 9)
 				local swStroke = AddStroke(sw, Color3.new(1, 1, 1), 1, 0.8)
 				sw.MouseEnter:Connect(function()
@@ -3126,7 +3394,7 @@ do
 					if closing then
 						return
 					end
-					onPick(entry.Color, entry.Alpha)
+					onPick(entry.Color, entry.Alpha, entry.Gradient)
 					CloseWindow()
 				end)
 
@@ -3206,6 +3474,418 @@ do
 	end
 
 	-- ==========================================
+	-- PICKER SETTINGS PAGE (gear button next to the X): gradient mode + extra options
+	-- ==========================================
+	local function BuildPickerSettings(card: Instance, Z: (number) -> number, api: any): any
+		local isOpen = false
+		local ROW_BG = Color3.fromRGB(36, 36, 42)
+		local OFF_COL = Color3.fromRGB(62, 62, 70)
+		local ACTION_BG = Color3.fromRGB(52, 52, 60)
+
+		local page = Instance.new("Frame")
+		page.Name = "PickerSettingsPage"
+		page.Size = UDim2.new(1, 0, 1, -46)
+		page.Position = UDim2.new(0, 0, 0, 46)
+		page.BackgroundColor3 = Color3.fromRGB(28, 28, 33)
+		page.BorderSizePixel = 0
+		page.Active = true
+		page.Visible = false
+		page.ZIndex = Z(74)
+		page.Parent = card
+
+		local scroll = Instance.new("ScrollingFrame")
+		scroll.Name = "PickerSettingsScroll"
+		scroll.Size = UDim2.new(1, 0, 1, 0)
+		scroll.BackgroundTransparency = 1
+		scroll.BorderSizePixel = 0
+		scroll.ScrollBarThickness = 3
+		scroll.ScrollBarImageColor3 = Color3.fromRGB(110, 112, 124)
+		scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+		scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+		scroll.ZIndex = Z(75)
+		scroll.Parent = page
+
+		local pad = Instance.new("UIPadding")
+		pad.PaddingLeft = UDim.new(0, 16)
+		pad.PaddingRight = UDim.new(0, 16)
+		pad.PaddingTop = UDim.new(0, 6)
+		pad.PaddingBottom = UDim.new(0, 12)
+		pad.Parent = scroll
+
+		local layout = Instance.new("UIListLayout")
+		layout.Padding = UDim.new(0, 6)
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.Parent = scroll
+
+		local order = 0
+
+		local function MakeSection(text: string)
+			order += 1
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.new(1, 0, 0, 18)
+			lbl.BackgroundTransparency = 1
+			lbl.Text = string.upper(text)
+			lbl.TextColor3 = Color3.fromRGB(110, 112, 124)
+			lbl.Font = Enum.Font.GothamBold
+			lbl.TextSize = 10
+			lbl.TextXAlignment = Enum.TextXAlignment.Left
+			lbl.LayoutOrder = order
+			lbl.ZIndex = Z(76)
+			lbl.Parent = scroll
+		end
+
+		local function MakeRow(labelText: string, descText: string?): (Frame, TextLabel?)
+			order += 1
+			local row = Instance.new("Frame")
+			row.Size = UDim2.new(1, 0, 0, 40)
+			row.BackgroundColor3 = ROW_BG
+			row.BorderSizePixel = 0
+			row.LayoutOrder = order
+			row.ZIndex = Z(76)
+			row.Parent = scroll
+			AddCorner(row, 10)
+			AddBorder(row, FIELD_STROKE, 1, 0.3)
+
+			local lbl = Instance.new("TextLabel")
+			lbl.Size = UDim2.new(0, 210, 0, 16)
+			lbl.Position = UDim2.new(0, 12, 0, descText and 5 or 12)
+			lbl.BackgroundTransparency = 1
+			lbl.Text = labelText
+			lbl.TextColor3 = TXT
+			lbl.Font = Enum.Font.GothamSemibold
+			lbl.TextSize = 12
+			lbl.TextXAlignment = Enum.TextXAlignment.Left
+			lbl.TextTruncate = Enum.TextTruncate.AtEnd
+			lbl.ZIndex = Z(77)
+			lbl.Parent = row
+
+			local descLbl: TextLabel? = nil
+			if descText then
+				local d = Instance.new("TextLabel")
+				d.Size = UDim2.new(0, 210, 0, 12)
+				d.Position = UDim2.new(0, 12, 0, 22)
+				d.BackgroundTransparency = 1
+				d.Text = descText
+				d.TextColor3 = MUTED
+				d.Font = Enum.Font.Gotham
+				d.TextSize = 9
+				d.TextXAlignment = Enum.TextXAlignment.Left
+				d.TextTruncate = Enum.TextTruncate.AtEnd
+				d.ZIndex = Z(77)
+				d.Parent = row
+				descLbl = d
+			end
+			return row, descLbl
+		end
+
+		local function MakeToggle(row: Frame, onChange: (boolean) -> ()): any
+			local track = Instance.new("TextButton")
+			track.Size = UDim2.new(0, 40, 0, 20)
+			track.AnchorPoint = Vector2.new(1, 0.5)
+			track.Position = UDim2.new(1, -10, 0.5, 0)
+			track.Text = ""
+			track.AutoButtonColor = false
+			track.BackgroundColor3 = OFF_COL
+			track.BorderSizePixel = 0
+			track.ZIndex = Z(77)
+			track.Parent = row
+			AddCorner(track, 10)
+
+			local knob = Instance.new("Frame")
+			knob.Size = UDim2.new(0, 14, 0, 14)
+			knob.Position = UDim2.new(0, 3, 0.5, -7)
+			knob.BackgroundColor3 = Color3.new(1, 1, 1)
+			knob.BorderSizePixel = 0
+			knob.ZIndex = Z(78)
+			knob.Parent = track
+			AddCorner(knob, 7)
+
+			local value = false
+			local disabled = false
+			local function Paint(animate: boolean)
+				local goalPos = UDim2.new(0, value and 23 or 3, 0.5, -7)
+				local goalCol = value and ThemeState.AccentLine or OFF_COL
+				local fade = disabled and 0.55 or 0
+				if animate then
+					local info = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+					TweenService:Create(knob, info, { Position = goalPos }):Play()
+					TweenService:Create(track, info, { BackgroundColor3 = goalCol }):Play()
+				else
+					knob.Position = goalPos
+					track.BackgroundColor3 = goalCol
+				end
+				track.BackgroundTransparency = fade
+				knob.BackgroundTransparency = fade
+			end
+
+			track.MouseButton1Click:Connect(function()
+				if not disabled then
+					onChange(not value)
+				end
+			end)
+
+			return {
+				Set = function(v: boolean, animate: boolean?)
+					value = v == true
+					Paint(animate == true)
+				end,
+				SetDisabled = function(d: boolean)
+					disabled = d
+					Paint(false)
+				end,
+			}
+		end
+
+		local function MakeSegmented(row: Frame, options: { any }, itemW: number, onPick: (any) -> ()): any
+			local holder = Instance.new("Frame")
+			holder.Size = UDim2.new(0, itemW * #options + 6, 0, 26)
+			holder.AnchorPoint = Vector2.new(1, 0.5)
+			holder.Position = UDim2.new(1, -10, 0.5, 0)
+			holder.BackgroundColor3 = Color3.fromRGB(26, 26, 31)
+			holder.BorderSizePixel = 0
+			holder.ZIndex = Z(77)
+			holder.Parent = row
+			AddCorner(holder, 9)
+
+			local current: any = nil
+			local disabled = false
+			local buttons: { TextButton } = {}
+			local function Paint()
+				for i, opt in ipairs(options) do
+					local sel = opt.id == current
+					buttons[i].BackgroundColor3 = ThemeState.AccentLine
+					buttons[i].BackgroundTransparency = sel and (disabled and 0.6 or 0) or 1
+					buttons[i].TextColor3 = sel and Color3.fromRGB(248, 248, 252) or MUTED
+					buttons[i].TextTransparency = disabled and 0.5 or 0
+				end
+			end
+
+			for i, opt in ipairs(options) do
+				local b = Instance.new("TextButton")
+				b.Size = UDim2.new(0, itemW, 0, 20)
+				b.Position = UDim2.new(0, 3 + (i - 1) * itemW, 0.5, -10)
+				b.BackgroundTransparency = 1
+				b.Text = opt.text
+				b.Font = Enum.Font.GothamBold
+				b.TextSize = 10
+				b.AutoButtonColor = false
+				b.BorderSizePixel = 0
+				b.ZIndex = Z(78)
+				b.Parent = holder
+				AddCorner(b, 7)
+				buttons[i] = b
+				b.MouseButton1Click:Connect(function()
+					if not disabled then
+						onPick(opt.id)
+					end
+				end)
+			end
+
+			return {
+				Set = function(id: any)
+					current = id
+					Paint()
+				end,
+				SetDisabled = function(d: boolean)
+					disabled = d
+					Paint()
+				end,
+			}
+		end
+
+		local function MakeActionBtn(row: Frame, text: string, w: number, xRight: number, onClick: (TextButton) -> ()): TextButton
+			local b = Instance.new("TextButton")
+			b.Size = UDim2.new(0, w, 0, 26)
+			b.AnchorPoint = Vector2.new(1, 0.5)
+			b.Position = UDim2.new(1, -xRight, 0.5, 0)
+			b.BackgroundColor3 = ACTION_BG
+			b.Text = text
+			b.TextColor3 = TXT
+			b.Font = Enum.Font.GothamBold
+			b.TextSize = 10
+			b.AutoButtonColor = false
+			b.BorderSizePixel = 0
+			b.ZIndex = Z(77)
+			b.Parent = row
+			AddCorner(b, 9)
+			ApplyHoverBrighten(b, b, function()
+				return ACTION_BG
+			end, 0.18, 0.15)
+			b.MouseButton1Click:Connect(function()
+				onClick(b)
+			end)
+			return b
+		end
+
+		local function Flash(btn: TextButton, okText: string, original: string)
+			btn.Text = okText
+			task.delay(1.4, function()
+				if btn.Parent then
+					btn.Text = original
+				end
+			end)
+		end
+
+		-- ---------- Gradient ----------
+		MakeSection(Tr("ColorSettingsGradient"))
+
+		local gradRow, gradDesc = MakeRow(Tr("GradientMode"), Tr("GradientModeDesc"))
+		local tGrad = MakeToggle(gradRow, function(v: boolean)
+			api.SetEnabled(v)
+		end)
+
+		local dirRow = MakeRow(Tr("GradientDirection"))
+		local sDir = MakeSegmented(dirRow, {
+			{ id = "Horizontal", text = Tr("GradientHorizontal") },
+			{ id = "Vertical", text = Tr("GradientVertical") },
+		}, 78, function(id: any)
+			api.SetDirection(id)
+		end)
+
+		local countRow = MakeRow(Tr("GradientColors"))
+		local sCount = MakeSegmented(countRow, {
+			{ id = 2, text = "2" },
+			{ id = 3, text = "3" },
+			{ id = 4, text = "4" },
+		}, 36, function(id: any)
+			api.SetCount(id)
+		end)
+
+		local stopsRow = MakeRow(Tr("GradientStops"))
+		local evenBtn = MakeActionBtn(stopsRow, Tr("GradientEven"), 96, 10, function()
+			if api.Get().Enabled then
+				api.Even()
+			end
+		end)
+		local reverseBtn = MakeActionBtn(stopsRow, Tr("GradientReverse"), 74, 112, function()
+			if api.Get().Enabled then
+				api.Reverse()
+			end
+		end)
+
+		-- ---------- Picker ----------
+		MakeSection(Tr("ColorSettingsPicker"))
+
+		local readRow = MakeRow(Tr("ColorReadout"))
+		local sRead = MakeSegmented(readRow, {
+			{ id = "HEX", text = "HEX" },
+			{ id = "RGB", text = "RGB" },
+			{ id = "HSV", text = "HSV" },
+		}, 48, function(id: any)
+			api.SetReadout(id)
+		end)
+
+		local snapRow = MakeRow(Tr("ColorSnap"))
+		local sSnap = MakeSegmented(snapRow, {
+			{ id = 0, text = Tr("ColorSnapOff") },
+			{ id = 0.05, text = "5%" },
+			{ id = 0.1, text = "10%" },
+		}, 48, function(id: any)
+			api.SetSnap(id)
+		end)
+
+		local quickRow = MakeRow(Tr("ColorQuickColors"))
+		local tQuick = MakeToggle(quickRow, function(v: boolean)
+			api.SetQuick(v)
+		end)
+
+		local hintRow = MakeRow(Tr("ColorShowHint"))
+		local tHint = MakeToggle(hintRow, function(v: boolean)
+			api.SetHint(v)
+		end)
+
+		local copyRow = MakeRow(Tr("ColorCopy"))
+		local copyGradBtn = MakeActionBtn(copyRow, Tr("ColorCopyGradient"), 112, 10, function(b: TextButton)
+			if api.Get().Enabled then
+				Flash(b, api.CopyGradient() and Tr("ColorCopied") or Tr("ColorCopyFailed"), Tr("ColorCopyGradient"))
+			end
+		end)
+		MakeActionBtn(copyRow, Tr("ColorCopyColor"), 90, 128, function(b: TextButton)
+			Flash(b, api.CopyColor() and Tr("ColorCopied") or Tr("ColorCopyFailed"), Tr("ColorCopyColor"))
+		end)
+
+		order += 1
+		local RESET_BG = Color3.fromRGB(52, 18, 22)
+		local resetBtn = Instance.new("TextButton")
+		resetBtn.Size = UDim2.new(1, 0, 0, 30)
+		resetBtn.BackgroundColor3 = RESET_BG
+		resetBtn.Text = Tr("ColorSettingsReset")
+		resetBtn.TextColor3 = Color3.fromRGB(238, 170, 170)
+		resetBtn.Font = Enum.Font.GothamBold
+		resetBtn.TextSize = 11
+		resetBtn.AutoButtonColor = false
+		resetBtn.BorderSizePixel = 0
+		resetBtn.LayoutOrder = order
+		resetBtn.ZIndex = Z(76)
+		resetBtn.Parent = scroll
+		AddCorner(resetBtn, 10)
+		AddBorder(resetBtn, Color3.fromRGB(96, 36, 42), 1, 0.2)
+		ApplyHoverBrighten(resetBtn, resetBtn, function()
+			return RESET_BG
+		end, 0.1, 0.15)
+		resetBtn.MouseButton1Click:Connect(function()
+			api.ResetSettings()
+		end)
+
+		local function Refresh()
+			local s = api.Get()
+			tGrad.Set(s.Enabled, true)
+			tGrad.SetDisabled(not s.Allowed)
+			if gradDesc then
+				gradDesc.Text = s.Allowed and Tr("GradientModeDesc") or Tr("GradientLockedTheme")
+			end
+			sDir.Set(s.Dir)
+			sDir.SetDisabled(not s.Allowed)
+			sCount.Set(s.Count)
+			sCount.SetDisabled(not s.Enabled)
+			evenBtn.TextTransparency = s.Enabled and 0 or 0.5
+			reverseBtn.TextTransparency = s.Enabled and 0 or 0.5
+			copyGradBtn.TextTransparency = s.Enabled and 0 or 0.5
+			sRead.Set(s.Readout)
+			sSnap.Set(s.Snap)
+			tQuick.Set(s.Quick, true)
+			tHint.Set(s.Hint, true)
+		end
+		BindTheme(Refresh)
+
+		local function SetOpen(open: boolean)
+			if open == isOpen then
+				return
+			end
+			isOpen = open
+			if open then
+				Refresh()
+				scroll.CanvasPosition = Vector2.new(0, 0)
+				page.Position = UDim2.new(0, 0, 0, 58)
+				page.Visible = true
+				TweenService:Create(page, TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+					Position = UDim2.new(0, 0, 0, 46),
+				}):Play()
+			else
+				page.Visible = false
+			end
+			api.OnVisibility(open)
+		end
+
+		return {
+			Toggle = function()
+				SetOpen(not isOpen)
+			end,
+			Open = function()
+				SetOpen(true)
+			end,
+			Close = function()
+				SetOpen(false)
+			end,
+			IsOpen = function(): boolean
+				return isOpen
+			end,
+			Refresh = Refresh,
+		}
+	end
+
+	-- ==========================================
 	-- Color picker (built twice: the main one and the "create custom color" one)
 	-- opts: IsMain, Z (ZIndex offset), Parent, ApplyTextKey, OnPlus, OnViewAll
 	-- ==========================================
@@ -3268,7 +3948,7 @@ do
 
 		-- Header
 		local pTitle = Instance.new("TextLabel")
-		pTitle.Size = UDim2.new(1, -70, 0, 24)
+		pTitle.Size = UDim2.new(1, -108, 0, 24)
 		pTitle.Position = UDim2.new(0, 18, 0, 11)
 		pTitle.BackgroundTransparency = 1
 		pTitle.Text = Tr("ColorpickerTitle")
@@ -3277,6 +3957,7 @@ do
 		pTitle.TextSize = 15
 		pTitle.TextXAlignment = Enum.TextXAlignment.Left
 		pTitle.ZIndex = Z(67)
+		pTitle.TextTruncate = Enum.TextTruncate.AtEnd
 		pTitle.Parent = PickerCard
 
 		local closeXBtn = Instance.new("TextButton")
@@ -3292,6 +3973,33 @@ do
 		closeXBtn.Parent = PickerCard
 		AddCorner(closeXBtn, 13)
 		ApplyHoverBrighten(closeXBtn, closeXBtn, function()
+			return Color3.fromRGB(44, 44, 50)
+		end, 0.2, 0.15)
+
+		local settingsBtn = Instance.new("TextButton")
+		settingsBtn.Name = "PickerSettingsButton"
+		settingsBtn.Size = UDim2.new(0, 26, 0, 26)
+		settingsBtn.Position = UDim2.new(1, -74, 0, 10)
+		settingsBtn.BackgroundColor3 = Color3.fromRGB(44, 44, 50)
+		settingsBtn.Text = ""
+		settingsBtn.AutoButtonColor = false
+		settingsBtn.ZIndex = Z(68)
+		settingsBtn.Parent = PickerCard
+		AddCorner(settingsBtn, 13)
+
+		local settingsIcon = Instance.new("ImageLabel")
+		settingsIcon.Size = UDim2.new(0, 14, 0, 14)
+		settingsIcon.Position = UDim2.new(0.5, -7, 0.5, -7)
+		settingsIcon.BackgroundTransparency = 1
+		settingsIcon.ImageColor3 = MUTED
+		settingsIcon.ZIndex = Z(69)
+		settingsIcon.Parent = settingsBtn
+		ApplyIconToImageLabel(settingsIcon, "settings", "lucide")
+
+		ApplyHoverBrighten(settingsBtn, settingsBtn, function()
+			if settingsBtn:GetAttribute("Open") == true then
+				return ThemeState.AccentLine
+			end
 			return Color3.fromRGB(44, 44, 50)
 		end, 0.2, 0.15)
 
@@ -3312,7 +4020,7 @@ do
 		local initialAlpha = 1
 		local defaultColor = initialColor -- default color assigned by the script ("Reset color" button)
 		local defaultAlpha = 1
-		local onApplyCallback: ((Color3, number) -> ())? = nil
+		local onApplyCallback: ((Color3, number, any?) -> ())? = nil
 
 		-- Saturation / Brightness square
 		local svBox = Instance.new("TextButton")
@@ -3455,6 +4163,59 @@ do
 		previewLbl.TextSize = 11
 		previewLbl.ZIndex = Z(68)
 		previewLbl.Parent = previewSwatch
+
+		-- Gradient editor (gradient mode): the preview bar becomes a bar with one draggable handle per color
+		local GRAD_BAR_W = 246
+		local barGrad = Instance.new("UIGradient")
+		barGrad.Enabled = false
+		barGrad.Parent = previewSwatch
+
+		local dirThumbChecker = Instance.new("Frame")
+		dirThumbChecker.Size = UDim2.new(0, 34, 0, 26)
+		dirThumbChecker.Position = UDim2.new(0, 270, 0, 282)
+		dirThumbChecker.BackgroundColor3 = Color3.new(1, 1, 1)
+		dirThumbChecker.BorderSizePixel = 0
+		dirThumbChecker.Visible = false
+		dirThumbChecker.ZIndex = Z(66)
+		dirThumbChecker.Parent = PickerCard
+		AddCorner(dirThumbChecker, 10)
+		TwoToneGradient(dirThumbChecker)
+
+		-- Shows the real direction of the gradient; clicking it switches horizontal / vertical
+		local dirThumb = Instance.new("TextButton")
+		dirThumb.Name = "GradientDirectionPreview"
+		dirThumb.Size = UDim2.new(0, 34, 0, 26)
+		dirThumb.Position = UDim2.new(0, 270, 0, 282)
+		dirThumb.BackgroundColor3 = Color3.new(1, 1, 1)
+		dirThumb.BorderSizePixel = 0
+		dirThumb.Text = ""
+		dirThumb.AutoButtonColor = false
+		dirThumb.Visible = false
+		dirThumb.ZIndex = Z(67)
+		dirThumb.Parent = PickerCard
+		AddCorner(dirThumb, 10)
+		AddBorder(dirThumb, Color3.new(1, 1, 1), 1, 0.7)
+		local thumbGrad = Instance.new("UIGradient")
+		thumbGrad.Parent = dirThumb
+
+		local stopHandles: { TextButton } = {}
+		local stopStrokes: { UIStroke } = {}
+		for i = 1, GradKit.MaxStops do
+			local hnd = Instance.new("TextButton")
+			hnd.Name = "GradientStop" .. i
+			hnd.Size = UDim2.new(0, 14, 0, 32)
+			hnd.Position = UDim2.new(0, 16, 0, 279)
+			hnd.BackgroundColor3 = Color3.new(1, 1, 1)
+			hnd.BorderSizePixel = 0
+			hnd.Text = ""
+			hnd.AutoButtonColor = false
+			hnd.Visible = false
+			hnd.ZIndex = Z(70)
+			hnd.Parent = PickerCard
+			AddCorner(hnd, 6)
+			stopStrokes[i] = AddBorder(hnd, Color3.new(1, 1, 1), 2)
+			stopHandles[i] = hnd
+		end
 
 		-- Fields (right column)
 		local function MakeField(labelStr: string, yPos: number): TextBox
@@ -3674,6 +4435,106 @@ do
 		hintLbl.Parent = PickerCard
 
 		-- ==========================
+		-- Gradient mode state. The selected stop is the color being edited with the square / sliders / fields.
+		-- Stops are stored as HSV so gray stops keep their hue.
+		-- ==========================
+		local GS: any = { Enabled = false, Dir = "Horizontal", Stops = {}, Sel = 1, Allowed = true, DragIdx = nil }
+		local ST: any = { Readout = "HEX", Snap = 0, Quick = true, Hint = true }
+		local defaultGradient: any? = nil
+		local settingsRefresh: (() -> ())? = nil
+
+		local function CloneStops(src: { any }): { any }
+			local out = {}
+			for i, st in ipairs(src) do
+				out[i] = { pos = st.pos, h = st.h, s = st.s, v = st.v, a = st.a }
+			end
+			return out
+		end
+
+		local function StopColor(st: any): Color3
+			return Color3.fromHSV(st.h, st.s, st.v)
+		end
+
+		local function CurrentGradient(): any?
+			if not GS.Enabled or #GS.Stops < 2 then
+				return nil
+			end
+			local stops = {}
+			for i, st in ipairs(GS.Stops) do
+				stops[i] = { Pos = st.pos, Color = StopColor(st), Alpha = st.a }
+			end
+			return GradKit.Normalize({ Direction = GS.Dir, Stops = stops })
+		end
+
+		local function RefreshGradientUI()
+			local on = GS.Enabled
+			local barW = on and GRAD_BAR_W or 288
+			previewSwatch.Size = UDim2.new(0, barW, 0, 26)
+			previewChecker.Size = UDim2.new(0, barW, 0, 26)
+			dirThumbChecker.Visible = on
+			dirThumb.Visible = on
+			barGrad.Enabled = on
+			previewLbl.Visible = not on
+			if on then
+				local keysC, keysT = {}, {}
+				for i, st in ipairs(GS.Stops) do
+					keysC[i] = ColorSequenceKeypoint.new(st.pos, StopColor(st))
+					keysT[i] = NumberSequenceKeypoint.new(st.pos, math.clamp(1 - st.a, 0, 1))
+				end
+				local cs, ns = ColorSequence.new(keysC), NumberSequence.new(keysT)
+				barGrad.Color = cs
+				barGrad.Transparency = ns
+				previewSwatch.BackgroundColor3 = Color3.new(1, 1, 1)
+				previewSwatch.BackgroundTransparency = 0
+				thumbGrad.Color = cs
+				thumbGrad.Transparency = ns
+				thumbGrad.Rotation = GS.Dir == "Vertical" and 90 or 0
+			end
+			for i = 1, GradKit.MaxStops do
+				local hnd = stopHandles[i]
+				local st = GS.Stops[i]
+				if on and st then
+					local selected = i == GS.Sel
+					hnd.Visible = true
+					hnd.Position = UDim2.new(0, 16 + math.floor(st.pos * GRAD_BAR_W + 0.5) - 7, 0, 279)
+					hnd.BackgroundColor3 = StopColor(st)
+					hnd.ZIndex = Z(selected and 71 or 70)
+					stopStrokes[i].Thickness = selected and 3 or 2
+					stopStrokes[i].Color = selected and ThemeState.AccentLine or Color3.new(1, 1, 1)
+				else
+					hnd.Visible = false
+				end
+			end
+			if settingsRefresh then
+				settingsRefresh()
+			end
+		end
+		BindTheme(RefreshGradientUI)
+
+		local function ColorText(col: Color3, labeled: boolean): string
+			local r = math.floor(col.R * 255 + 0.5)
+			local g = math.floor(col.G * 255 + 0.5)
+			local b = math.floor(col.B * 255 + 0.5)
+			if ST.Readout == "RGB" then
+				return (labeled and "RGB " or "") .. string.format("%d, %d, %d", r, g, b)
+			elseif ST.Readout == "HSV" then
+				local h, s, v = Color3.toHSV(col)
+				return (labeled and "HSV " or "")
+					.. string.format(
+						"%d, %d%%, %d%%",
+						math.floor(h * 360 + 0.5) % 360,
+						math.floor(s * 100 + 0.5),
+						math.floor(v * 100 + 0.5)
+					)
+			end
+			return ColorToHex(col)
+		end
+
+		local function FormatReadout(col: Color3, alphaPct: number): string
+			return ColorText(col, true) .. "  ·  " .. tostring(alphaPct) .. "%"
+		end
+
+		-- ==========================
 		-- Color logic
 		-- ==========================
 		local function SetFromColor(c: Color3)
@@ -3711,8 +4572,16 @@ do
 			local pureHue = Color3.fromHSV(hueVal, 1, 1)
 			svBox.BackgroundColor3 = pureHue
 			alphaFill.BackgroundColor3 = curCol
-			previewSwatch.BackgroundColor3 = curCol
-			previewSwatch.BackgroundTransparency = math.clamp(1 - alphaVal, 0, 1)
+			if GS.Enabled then
+				local selStop = GS.Stops[GS.Sel]
+				if selStop then
+					selStop.h, selStop.s, selStop.v, selStop.a = hueVal, satVal, valVal, alphaVal
+				end
+				RefreshGradientUI()
+			else
+				previewSwatch.BackgroundColor3 = curCol
+				previewSwatch.BackgroundTransparency = math.clamp(1 - alphaVal, 0, 1)
+			end
 
 			svDot.BackgroundColor3 = curCol
 			hueKnob.BackgroundColor3 = pureHue
@@ -3723,7 +4592,7 @@ do
 			alphaKnob.Position = UDim2.new(alphaVal, -8, 0.5, -8)
 
 			local alphaPct = math.floor(alphaVal * 100 + 0.5)
-			previewLbl.Text = ColorToHex(curCol) .. "  ·  " .. tostring(alphaPct) .. "%"
+			previewLbl.Text = FormatReadout(curCol, alphaPct)
 			local lum = 0.299 * curCol.R + 0.587 * curCol.G + 0.114 * curCol.B
 			if alphaVal > 0.5 and lum > 0.6 then
 				previewLbl.TextColor3 = Color3.fromRGB(24, 24, 28)
@@ -3747,14 +4616,53 @@ do
 		local redoStack: { any } = {}
 
 		local function Snapshot(): any
-			return { h = hueVal, s = satVal, v = valVal, a = alphaVal }
+			return {
+				h = hueVal,
+				s = satVal,
+				v = valVal,
+				a = alphaVal,
+				ge = GS.Enabled,
+				gd = GS.Dir,
+				gi = GS.Sel,
+				gs = CloneStops(GS.Stops),
+			}
 		end
 
 		local function SnapEqual(a: any, b: any): boolean
-			return math.abs(a.h - b.h) < 0.0001
-				and math.abs(a.s - b.s) < 0.0001
-				and math.abs(a.v - b.v) < 0.0001
-				and math.abs(a.a - b.a) < 0.0001
+			if
+				math.abs(a.h - b.h) >= 0.0001
+				or math.abs(a.s - b.s) >= 0.0001
+				or math.abs(a.v - b.v) >= 0.0001
+				or math.abs(a.a - b.a) >= 0.0001
+			then
+				return false
+			end
+			if a.ge ~= b.ge or a.gd ~= b.gd or #a.gs ~= #b.gs then
+				return false
+			end
+			for i, sa in ipairs(a.gs) do
+				local sb = b.gs[i]
+				if
+					math.abs(sa.pos - sb.pos) >= 0.0001
+					or math.abs(sa.h - sb.h) >= 0.0001
+					or math.abs(sa.s - sb.s) >= 0.0001
+					or math.abs(sa.v - sb.v) >= 0.0001
+					or math.abs(sa.a - sb.a) >= 0.0001
+				then
+					return false
+				end
+			end
+			return true
+		end
+
+		local function RestoreSnapshot(snap: any)
+			hueVal, satVal, valVal, alphaVal = snap.h, snap.s, snap.v, snap.a
+			GS.Stops = CloneStops(snap.gs or {})
+			GS.Dir = snap.gd or "Horizontal"
+			GS.Sel = math.clamp(snap.gi or 1, 1, math.max(1, #GS.Stops))
+			GS.Enabled = snap.ge == true and GS.Allowed and #GS.Stops >= 2
+			RefreshGradientUI()
+			SyncPickerUI(false)
 		end
 
 		local function UpdateHistoryButtons()
@@ -3787,8 +4695,7 @@ do
 				return
 			end
 			redoStack[#redoStack + 1] = Snapshot()
-			hueVal, satVal, valVal, alphaVal = snap.h, snap.s, snap.v, snap.a
-			SyncPickerUI(false)
+			RestoreSnapshot(snap)
 			UpdateHistoryButtons()
 		end
 
@@ -3798,13 +4705,141 @@ do
 				return
 			end
 			undoStack[#undoStack + 1] = Snapshot()
-			hueVal, satVal, valVal, alphaVal = snap.h, snap.s, snap.v, snap.a
-			SyncPickerUI(false)
+			RestoreSnapshot(snap)
 			UpdateHistoryButtons()
 		end
 
 		undoBtn.MouseButton1Click:Connect(DoUndo)
 		redoBtn.MouseButton1Click:Connect(DoRedo)
+
+		-- ==========================
+		-- Gradient mode operations (every change is one undo step)
+		-- ==========================
+		local function LoadSelectedStop()
+			local st = GS.Stops[GS.Sel]
+			if st then
+				hueVal, satVal, valVal, alphaVal = st.h, st.s, st.v, st.a
+			end
+		end
+
+		local function SelectStop(i: number)
+			if not GS.Enabled or not GS.Stops[i] then
+				return
+			end
+			GS.Sel = i
+			LoadSelectedStop()
+			SyncPickerUI(false)
+		end
+
+		local function SpreadStopsEvenly()
+			local n = #GS.Stops
+			for i, st in ipairs(GS.Stops) do
+				st.pos = n > 1 and (i - 1) / (n - 1) or 0
+			end
+		end
+
+		-- A new stop next to an existing one (shifted hue, or lighter/darker if the color is gray)
+		local function CompanionStop(from: any): any
+			if from.s < 0.12 then
+				return { pos = 1, h = from.h, s = 0, v = from.v > 0.5 and from.v - 0.45 or from.v + 0.45, a = from.a }
+			end
+			return { pos = 1, h = (from.h + 0.14) % 1, s = from.s, v = from.v, a = from.a }
+		end
+
+		local function LoadGradient(g: any)
+			GS.Dir = g.Direction
+			GS.Stops = {}
+			for i, st in ipairs(g.Stops) do
+				local h, s, v = Color3.toHSV(st.Color)
+				GS.Stops[i] = { pos = st.Pos, h = h, s = s, v = v, a = st.Alpha }
+			end
+			GS.Enabled = true
+			GS.Sel = 1
+			LoadSelectedStop()
+		end
+
+		local function SetGradientEnabled(on: boolean)
+			if on == GS.Enabled or (on and not GS.Allowed) then
+				return
+			end
+			local before = Snapshot()
+			if on then
+				if #GS.Stops < 2 then
+					local first = { pos = 0, h = hueVal, s = satVal, v = valVal, a = alphaVal }
+					GS.Stops = { first, CompanionStop(first) }
+					GS.Sel = 1
+				else
+					GS.Sel = math.clamp(GS.Sel, 1, #GS.Stops)
+				end
+				GS.Enabled = true
+				LoadSelectedStop()
+			else
+				GS.Enabled = false
+			end
+			RefreshGradientUI()
+			SyncPickerUI(false)
+			CommitChange(before)
+		end
+
+		local function SetStopCount(n: number)
+			n = math.clamp(math.floor(tonumber(n) or 2), 2, GradKit.MaxStops)
+			if not GS.Enabled or n == #GS.Stops then
+				return
+			end
+			local before = Snapshot()
+			while #GS.Stops < n do
+				GS.Stops[#GS.Stops + 1] = CompanionStop(GS.Stops[#GS.Stops])
+			end
+			while #GS.Stops > n do
+				table.remove(GS.Stops)
+			end
+			SpreadStopsEvenly()
+			GS.Sel = math.clamp(GS.Sel, 1, #GS.Stops)
+			LoadSelectedStop()
+			RefreshGradientUI()
+			SyncPickerUI(false)
+			CommitChange(before)
+		end
+
+		local function SetGradientDirection(d: any)
+			d = GradKit.NormalizeDirection(d)
+			if d == GS.Dir then
+				return
+			end
+			local before = Snapshot()
+			GS.Dir = d
+			RefreshGradientUI()
+			CommitChange(before)
+		end
+
+		local function ReverseStops()
+			local n = #GS.Stops
+			if not GS.Enabled or n < 2 then
+				return
+			end
+			local before = Snapshot()
+			local rev = {}
+			for i = 1, n do
+				local st = GS.Stops[n - i + 1]
+				rev[i] = { pos = 1 - st.pos, h = st.h, s = st.s, v = st.v, a = st.a }
+			end
+			GS.Stops = rev
+			GS.Sel = n - GS.Sel + 1
+			LoadSelectedStop()
+			RefreshGradientUI()
+			SyncPickerUI(false)
+			CommitChange(before)
+		end
+
+		local function EvenSpacing()
+			if not GS.Enabled then
+				return
+			end
+			local before = Snapshot()
+			SpreadStopsEvenly()
+			RefreshGradientUI()
+			CommitChange(before)
+		end
 
 		for _, pr in ipairs(presetButtons) do
 			pr.btn.MouseButton1Click:Connect(function()
@@ -3849,17 +4884,36 @@ do
 			return math.clamp((pos.X - inst.AbsolutePosition.X) / math.max(1, inst.AbsoluteSize.X), 0, 1)
 		end
 
+		-- "Snap step" setting: values jump in steps of 5% / 10% while dragging
+		local function SnapFrac(f: number): number
+			local step = ST.Snap
+			if step and step > 0 then
+				return math.clamp(math.floor(f / step + 0.5) * step, 0, 1)
+			end
+			return f
+		end
+
 		local function UpdatePickerDrag(pos: Vector3)
 			if dragMode == "SV" then
-				satVal = FracOf(svBox, pos, false)
-				valVal = 1 - FracOf(svBox, pos, true)
+				satVal = SnapFrac(FracOf(svBox, pos, false))
+				valVal = 1 - SnapFrac(FracOf(svBox, pos, true))
 				SyncPickerUI(false)
 			elseif dragMode == "HUE" then
-				hueVal = FracOf(hueHit, pos, false)
+				hueVal = SnapFrac(FracOf(hueHit, pos, false))
 				SyncPickerUI(false)
 			elseif dragMode == "ALPHA" then
-				alphaVal = FracOf(alphaHit, pos, false)
+				alphaVal = SnapFrac(FracOf(alphaHit, pos, false))
 				SyncPickerUI(false)
+			elseif dragMode == "STOP" then
+				local idx = GS.DragIdx
+				local st = idx and GS.Stops[idx]
+				local prev = idx and GS.Stops[idx - 1]
+				local nxt = idx and GS.Stops[idx + 1]
+				if st and prev and nxt then
+					local f = FracOf(previewChecker, pos, false)
+					st.pos = math.clamp(f, prev.pos + GradKit.MinGap, nxt.pos - GradKit.MinGap)
+					RefreshGradientUI()
+				end
 			end
 		end
 
@@ -3916,6 +4970,24 @@ do
 			end
 		end)
 
+		-- Gradient handles: click = select that color, drag = move it (the first and last stay at the ends)
+		for i, hnd in ipairs(stopHandles) do
+			hnd.InputBegan:Connect(function(inp)
+				if not IsPointerInput(inp) or not GS.Enabled or not GS.Stops[i] then
+					return
+				end
+				SelectStop(i)
+				if i > 1 and i < #GS.Stops then
+					dragMode = "STOP"
+					dragBefore = Snapshot()
+					GS.DragIdx = i
+				end
+			end)
+		end
+		dirThumb.MouseButton1Click:Connect(function()
+			SetGradientDirection(GS.Dir == "Vertical" and "Horizontal" or "Vertical")
+		end)
+
 		TrackConn(UserInputService.InputEnded:Connect(function(inp)
 			if IsPointerInput(inp) and dragMode then
 				dragMode = nil
@@ -3933,6 +5005,98 @@ do
 		end))
 
 		-- ==========================
+		-- Settings page (gear button)
+		-- ==========================
+		local settingsPageApi: any = nil
+		settingsPageApi = BuildPickerSettings(PickerCard, Z, {
+			Get = function()
+				return {
+					Enabled = GS.Enabled,
+					Allowed = GS.Allowed,
+					Dir = GS.Dir,
+					Count = math.max(2, #GS.Stops),
+					Readout = ST.Readout,
+					Snap = ST.Snap,
+					Quick = ST.Quick,
+					Hint = ST.Hint,
+				}
+			end,
+			SetEnabled = SetGradientEnabled,
+			SetDirection = SetGradientDirection,
+			SetCount = SetStopCount,
+			Reverse = ReverseStops,
+			Even = EvenSpacing,
+			SetReadout = function(fmt: any)
+				ST.Readout = fmt
+				SyncPickerUI(false)
+				if settingsRefresh then
+					settingsRefresh()
+				end
+			end,
+			SetSnap = function(step: any)
+				ST.Snap = tonumber(step) or 0
+				if settingsRefresh then
+					settingsRefresh()
+				end
+			end,
+			SetQuick = function(v: boolean)
+				ST.Quick = v
+				for _, pr in ipairs(presetButtons) do
+					pr.btn.Visible = v
+				end
+				if settingsRefresh then
+					settingsRefresh()
+				end
+			end,
+			SetHint = function(v: boolean)
+				ST.Hint = v
+				hintLbl.Visible = v
+				if settingsRefresh then
+					settingsRefresh()
+				end
+			end,
+			CopyColor = function(): boolean
+				local ok = CopyToClipboardSafe(ColorText(Color3.fromHSV(hueVal, satVal, valVal), false))
+				return ok
+			end,
+			CopyGradient = function(): boolean
+				local g = CurrentGradient()
+				if not g then
+					return false
+				end
+				local ok = CopyToClipboardSafe(GradKit.ToText(g))
+				return ok
+			end,
+			ResetSettings = function()
+				ST.Readout = "HEX"
+				ST.Snap = 0
+				ST.Quick = true
+				ST.Hint = true
+				for _, pr in ipairs(presetButtons) do
+					pr.btn.Visible = true
+				end
+				hintLbl.Visible = true
+				SyncPickerUI(false)
+				if settingsRefresh then
+					settingsRefresh()
+				end
+			end,
+			OnVisibility = function(open: boolean)
+				pTitle.Text = open and Tr("ColorSettingsTitle")
+					or tostring(pTitle:GetAttribute("BaseTitle") or Tr("ColorpickerTitle"))
+				settingsBtn:SetAttribute("Open", open)
+				TweenService:Create(settingsBtn, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+					BackgroundColor3 = open and ThemeState.AccentLine or Color3.fromRGB(44, 44, 50),
+				}):Play()
+				settingsIcon.ImageColor3 = open and Color3.fromRGB(248, 248, 252) or MUTED
+			end,
+		})
+		settingsRefresh = settingsPageApi.Refresh
+		settingsBtn.MouseButton1Click:Connect(function()
+			settingsPageApi.Toggle()
+		end)
+
+		-- ==========================
 		-- Close / open
 		-- ==========================
 		local closing = false
@@ -3946,6 +5110,12 @@ do
 			dragBefore = nil
 			local chosen = Color3.fromHSV(hueVal, satVal, valVal)
 			local chosenAlpha = alphaVal
+			local chosenGradient = CurrentGradient()
+			if chosenGradient then
+				-- the plain color / alpha are the ones of the first stop
+				chosen = chosenGradient.Stops[1].Color
+				chosenAlpha = chosenGradient.Stops[1].Alpha
+			end
 			TweenService:Create(backdrop, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
 				BackgroundTransparency = 1,
 			}):Play()
@@ -3958,7 +5128,7 @@ do
 				backdrop.Visible = false
 				closing = false
 				if applied and onApplyCallback then
-					onApplyCallback(chosen, chosenAlpha)
+					onApplyCallback(chosen, chosenAlpha, chosenGradient)
 				end
 			end)
 		end
@@ -4001,7 +5171,11 @@ do
 			elseif inp.KeyCode == Enum.KeyCode.Return or inp.KeyCode == Enum.KeyCode.KeypadEnter then
 				CloseColorPickerModal(true)
 			elseif inp.KeyCode == Enum.KeyCode.Escape then
-				CloseColorPickerModal(false)
+				if settingsPageApi.IsOpen() then
+					settingsPageApi.Close()
+				else
+					CloseColorPickerModal(false)
+				end
 			end
 		end))
 
@@ -4018,8 +5192,20 @@ do
 			end
 		end))
 
-		local function OpenPicker(titleStr: string, startCol: Color3, startAlpha: number, cb: ((Color3, number) -> ())?, defCol: Color3?, defAlpha: number?)
-			pTitle.Text = tostring(titleStr or Tr("ColorpickerTitle"))
+		local function OpenPicker(
+			titleStr: string,
+			startCol: Color3,
+			startAlpha: number,
+			cb: ((Color3, number, any?) -> ())?,
+			defCol: Color3?,
+			defAlpha: number?,
+			startGradient: any?,
+			allowGradient: boolean?,
+			defGradient: any?
+		)
+			local baseTitle = tostring(titleStr or Tr("ColorpickerTitle"))
+			pTitle:SetAttribute("BaseTitle", baseTitle)
+			pTitle.Text = baseTitle
 			initialColor = typeof(startCol) == "Color3" and startCol or Color3.fromRGB(0, 255, 0)
 			alphaVal = math.clamp(tonumber(startAlpha) or 1, 0, 1)
 			initialAlpha = alphaVal
@@ -4027,12 +5213,26 @@ do
 			defaultAlpha = math.clamp(tonumber(defAlpha) or initialAlpha, 0, 1)
 			onApplyCallback = cb
 
+			-- every time it opens, gradient mode starts from the value it was given (off if it has no gradient)
+			GS.Allowed = allowGradient ~= false
+			GS.Enabled = false
+			GS.Stops = {}
+			GS.Sel = 1
+			GS.Dir = "Horizontal"
+			defaultGradient = GS.Allowed and GradKit.Normalize(defGradient) or nil
+			settingsPageApi.Close()
+
 			undoStack = {}
 			redoStack = {}
 			UpdateHistoryButtons()
 
 			local h, s, v = Color3.toHSV(initialColor)
 			hueVal, satVal, valVal = h, s, v
+			local startGrad = GS.Allowed and GradKit.Normalize(startGradient) or nil
+			if startGrad then
+				LoadGradient(startGrad)
+			end
+			RefreshGradientUI()
 			SyncPickerUI(false)
 
 			-- Adjust the size if the window is small (and keep adjusting it if it grows/shrinks while the modal is open)
@@ -4059,9 +5259,15 @@ do
 		if resetBtn then
 			resetBtn.MouseButton1Click:Connect(function()
 				local before = Snapshot()
-				local h, s, v = Color3.toHSV(defaultColor)
-				hueVal, satVal, valVal = h, s, v
-				alphaVal = defaultAlpha
+				if defaultGradient and GS.Allowed then
+					LoadGradient(defaultGradient)
+				else
+					GS.Enabled = false
+					local h, s, v = Color3.toHSV(defaultColor)
+					hueVal, satVal, valVal = h, s, v
+					alphaVal = defaultAlpha
+				end
+				RefreshGradientUI()
 				SyncPickerUI(false)
 				CommitChange(before)
 			end)
@@ -4069,7 +5275,12 @@ do
 
 		if plusBtn and opts.OnPlus then
 			plusBtn.MouseButton1Click:Connect(function()
-				opts.OnPlus(Color3.fromHSV(hueVal, satVal, valVal), alphaVal)
+				local g = CurrentGradient()
+				local c, a = Color3.fromHSV(hueVal, satVal, valVal), alphaVal
+				if g then
+					c, a = g.Stops[1].Color, g.Stops[1].Alpha
+				end
+				opts.OnPlus(c, a, g)
 			end)
 		end
 
@@ -4080,10 +5291,17 @@ do
 		end
 
 		-- Applies a color from outside (for example when picking one from "View all colors")
-		local function ApplyExternalColor(c: Color3, a: number)
+		local function ApplyExternalColor(c: Color3, a: number, gradient: any?)
 			local before = Snapshot()
-			SetFromColor(c)
-			alphaVal = math.clamp(tonumber(a) or 1, 0, 1)
+			local g = GS.Allowed and GradKit.Normalize(gradient) or nil
+			if g then
+				LoadGradient(g)
+			else
+				GS.Enabled = false
+				SetFromColor(c)
+				alphaVal = math.clamp(tonumber(a) or 1, 0, 1)
+			end
+			RefreshGradientUI()
 			SyncPickerUI(false)
 			CommitChange(before)
 		end
@@ -4123,14 +5341,14 @@ do
 	mainPicker = BuildPicker({
 		IsMain = true,
 		Z = 0,
-		OnPlus = function(curCol: Color3, curAlpha: number)
+		OnPlus = function(curCol: Color3, curAlpha: number, curGrad: any?)
 			if customPicker then
-				customPicker.Open(Tr("CustomColorTitle"), curCol, curAlpha, function(newCol: Color3, newAlpha: number)
-					AddCustomColor(newCol, newAlpha)
+				customPicker.Open(Tr("CustomColorTitle"), curCol, curAlpha, function(newCol: Color3, newAlpha: number, newGrad: any?)
+					AddCustomColor(newCol, newAlpha, newGrad)
 					if mainPicker then
 						mainPicker.FlashSaved()
 					end
-				end)
+				end, nil, nil, curGrad, true, nil)
 			end
 		end,
 		OnViewAll = function()
@@ -4147,9 +5365,9 @@ do
 		ApplyTextKey = "CustomColorCreate",
 	})
 
-	allColorsWindow = BuildAllColorsWindow(12, mainPicker.Backdrop, function(pickedCol: Color3, pickedAlpha: number)
+	allColorsWindow = BuildAllColorsWindow(12, mainPicker.Backdrop, function(pickedCol: Color3, pickedAlpha: number, pickedGrad: any?)
 		if mainPicker then
-			mainPicker.ApplyColor(pickedCol, pickedAlpha)
+			mainPicker.ApplyColor(pickedCol, pickedAlpha, pickedGrad)
 		end
 	end)
 
@@ -4768,20 +5986,29 @@ local function RefreshSearchResults(queryText: string)
 				swStroke.Thickness = 1
 				swStroke.Transparency = 0.4
 				swStroke.Parent = swatchBtn
+				GradKit.ApplyToSwatch(
+					swatchBtn,
+					item.GetGradient and item.GetGradient() or nil,
+					item.GetColor and item.GetColor() or Color3.fromRGB(0, 255, 0),
+					item.GetAlpha and item.GetAlpha() or 1,
+					0.9
+				)
 
 				if item.BindSwatch then
 					item.BindSwatch(swatchBtn)
 				end
 
 				ApplyHoverBrighten(swatchBtn, swatchBtn, function()
+					if item.GetGradient and item.GetGradient() then
+						return Color3.new(1, 1, 1) -- a gradient swatch is white underneath (the gradient gives the color)
+					end
 					return item.GetColor and item.GetColor() or Color3.fromRGB(0, 255, 0)
 				end, 0.15, 0.15)
 
 				local function OpenPickerFromSearch()
 					if type(item.Activate) == "function" then
-						item.Activate(function(chosenCol: Color3, chosenAlpha: number)
-							swatchBtn.BackgroundColor3 = chosenCol
-							swatchBtn.BackgroundTransparency = math.clamp(1 - (chosenAlpha or 1), 0, 0.9)
+						item.Activate(function(chosenCol: Color3, chosenAlpha: number, chosenGradient: any?)
+							GradKit.ApplyToSwatch(swatchBtn, chosenGradient, chosenCol, chosenAlpha or 1, 0.9)
 						end)
 					end
 				end
@@ -6996,6 +8223,7 @@ local function BuildConfigPayload()
 			payload.ColorPickers[cp.Key] = {
 				Color = SerializeColor3(cp.GetColor()),
 				Alpha = cp.GetAlpha(),
+				Gradient = type(cp.GetGradient) == "function" and GradKit.Serialize(cp.GetGradient()) or nil,
 			}
 		end
 	end
@@ -7068,8 +8296,9 @@ local function ApplyConfigPayload(data: any): boolean
 				if type(savedCp) == "table" and type(cp.Set) == "function" then
 					local decodedCol = DeserializeColor3(savedCp.Color)
 					local decodedAlpha = tonumber(savedCp.Alpha)
+					local decodedGradient = GradKit.Deserialize(savedCp.Gradient)
 					if decodedCol then
-						cp.Set(decodedCol, decodedAlpha)
+						cp.Set(decodedCol, decodedAlpha, nil, decodedGradient)
 					end
 				end
 			end
@@ -8353,6 +9582,18 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local isThemePicker = CpConfig._IsThemePicker == true
 		local boundSearchSwatches: { TextButton } = {}
 
+		-- Optional gradient (2 to 4 colors, horizontal or vertical). Not available for theme colors.
+		-- CpConfig.Gradient = { Direction = "Horizontal" | "Vertical", Colors = { Color3, ... } }
+		-- (or Stops = { { Pos, Color, Alpha } }). The Callback gets it as the 4th argument.
+		local curGradient: any? = (not isThemePicker) and GradKit.Normalize(CpConfig.Gradient) or nil
+		if curGradient then
+			curColor = curGradient.Stops[1].Color
+			curAlpha = curGradient.Stops[1].Alpha
+			scriptDefaultColor = curColor
+			scriptDefaultAlpha = curAlpha
+		end
+		local scriptDefaultGradient: any? = curGradient
+
 		local holder = Instance.new("Frame")
 		holder.Size = UDim2.new(1, 0, 0, 38)
 		holder.BackgroundColor3 = ThemeState.CardBg
@@ -8402,51 +9643,55 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local prevCorner = Instance.new("UICorner")
 		prevCorner.CornerRadius = UDim.new(0, 6)
 		prevCorner.Parent = preview
+		GradKit.ApplyToSwatch(preview, curGradient, curColor, curAlpha, 0.9)
 
 		BindTheme(function()
 			holder.BackgroundColor3 = ThemeState.CardBg
 			lbl.TextColor3 = ThemeState.TextColor
 		end)
 
-		local function ApplyColorValue(newCol: Color3?, newAlpha: number?, fireCb: boolean)
+		local function ApplyColorValue(newCol: Color3?, newAlpha: number?, fireCb: boolean, newGradient: any?)
 			if typeof(newCol) == "Color3" then
 				curColor = newCol
 			end
 			if tonumber(newAlpha) then
 				curAlpha = math.clamp(tonumber(newAlpha) or 1, 0, 1)
 			end
-			local transpVal = math.clamp(1 - curAlpha, 0, 0.9)
-			preview.BackgroundColor3 = curColor
-			preview.BackgroundTransparency = transpVal
+			-- no gradient given = plain color. With a gradient, the plain color / alpha are the ones of its first stop
+			curGradient = (not isThemePicker) and GradKit.Normalize(newGradient) or nil
+			if curGradient then
+				curColor = curGradient.Stops[1].Color
+				curAlpha = curGradient.Stops[1].Alpha
+			end
+			GradKit.ApplyToSwatch(preview, curGradient, curColor, curAlpha, 0.9)
 			if not isThemePicker then
 				holder.BackgroundTransparency = ComputeAlphaTransparency(cardTransp, curAlpha)
 			end
 			for i = #boundSearchSwatches, 1, -1 do
 				local sw = boundSearchSwatches[i]
 				if sw and sw.Parent then
-					sw.BackgroundColor3 = curColor
-					sw.BackgroundTransparency = transpVal
+					GradKit.ApplyToSwatch(sw, curGradient, curColor, curAlpha, 0.9)
 				else
 					table.remove(boundSearchSwatches, i)
 				end
 			end
 			if fireCb then
-				Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1))
+				Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient)
 			end
 		end
 
-		local function OpenForThisPicker(extraSyncFn: ((Color3, number) -> ())?)
+		local function OpenForThisPicker(extraSyncFn: ((Color3, number, any?) -> ())?)
 			if IsBlockedByOverlay(topBtn) then
 				return
 			end
 			if OpenColorPickerModal then
-				OpenColorPickerModal(cpTitle, curColor, curAlpha, function(chosenCol: Color3, chosenAlpha: number)
-					ApplyColorValue(chosenCol, chosenAlpha, false)
+				OpenColorPickerModal(cpTitle, curColor, curAlpha, function(chosenCol: Color3, chosenAlpha: number, chosenGradient: any?)
+					ApplyColorValue(chosenCol, chosenAlpha, false, chosenGradient)
 					if extraSyncFn then
-						extraSyncFn(curColor, curAlpha)
+						extraSyncFn(curColor, curAlpha, curGradient)
 					end
-					Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1))
-				end, scriptDefaultColor, scriptDefaultAlpha)
+					Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient)
+				end, scriptDefaultColor, scriptDefaultAlpha, curGradient, not isThemePicker, scriptDefaultGradient)
 			end
 		end
 
@@ -8464,8 +9709,12 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			GetAlpha = function()
 				return curAlpha
 			end,
-			Set = function(col: Color3?, alpha: number?, silent: boolean?)
-				ApplyColorValue(col, alpha, not silent)
+			GetGradient = function()
+				return curGradient
+			end,
+			-- Set(color, alpha, silent, gradient): without a gradient it becomes a plain color
+			Set = function(col: Color3?, alpha: number?, silent: boolean?, gradient: any?)
+				ApplyColorValue(col, alpha, not silent, gradient)
 			end,
 		}
 		RegisterSaveable(cpCtrl, CpConfig)
@@ -8480,6 +9729,9 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				end,
 				GetAlpha = function()
 					return curAlpha
+				end,
+				GetGradient = function()
+					return curGradient
 				end,
 				BindSwatch = function(swBtn: TextButton)
 					boundSearchSwatches[#boundSearchSwatches + 1] = swBtn
