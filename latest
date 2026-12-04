@@ -2008,7 +2008,8 @@ local function ListSavedThemes(): { string }
 				local clean = string.match(pathStr, "([^/\\]+)$") or pathStr
 				if string.sub(clean, -5) == ".json" and clean ~= "_default_theme.json" then
 					local tName = string.sub(clean, 1, -6)
-					if tName ~= "" and not seen[tName] then
+					-- the base theme is never an option, even if an old "elgato theme.json" is left on disk
+					if tName ~= "" and string.lower(tName) ~= "elgato theme" and not seen[tName] then
 						seen[tName] = true
 						names[#names + 1] = tName
 					end
@@ -9907,6 +9908,14 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 					return
 				end
 				local cleanT = SanitizeFileName(newThemeBox.GetValue(), "elgato theme")
+				if string.lower(cleanT) == "elgato theme" then
+					WindowFunctions:Notify({
+						Title = Tr("ErrorSaveConfig"),
+						Content = Tr("BaseThemeNoOverwrite"),
+						Duration = 3,
+					})
+					return
+				end
 				local _, tFile = GetThemeFilePath(cleanT)
 				EnsureFolder(GetBaseProjectPath())
 				EnsureFolder(GetThemesRootPath())
