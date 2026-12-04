@@ -2239,98 +2239,152 @@ local function GetGuiOriginOffset(): Vector2
 end
 
 -- ==========================================
--- HOVER LOCK WHEN A MODAL / DROPDOWN IS ON TOP
+-- "GLOW" EFFECT: a soft light that follows the cursor over everything clickable
+-- (buttons, toggles, dropdowns, tabs, etc.). Disabled with Config.CursorGlow = false
 -- ==========================================
-local PickerBackdrop: Frame? = nil
-local ConfirmOverlay: Frame? = nil
-local PopupOverlay: Frame? = nil
-local SearchDropdown: ScrollingFrame? = nil
+do
+	local GLOW_PEAK_ALPHA_TRANSPARENCY = 0.86 -- 0 = solid white, 1 = invisible
+	local GLOW_MIN_W = 70
+	local GLOW_MIN_H = 22
 
-local function IsBlockedByOverlay(guiObj: GuiObject?): boolean
-	if not guiObj then
-		return false
-	end
-	if PickerBackdrop and PickerBackdrop.Visible then
-		if not guiObj:IsDescendantOf(PickerBackdrop) then
-			return true
-		end
-	end
-	if PopupOverlay and PopupOverlay.Visible then
-		if not guiObj:IsDescendantOf(PopupOverlay) then
-			return true
-		end
-	end
-	if ConfirmOverlay and ConfirmOverlay.Visible then
-		if not guiObj:IsDescendantOf(ConfirmOverlay) then
-			return true
-		end
-	end
-	if SearchDropdown and SearchDropdown.Visible then
-		if not guiObj:IsDescendantOf(SearchDropdown) then
-			return true
-		end
-	end
-	return false
-end
+	type GlowRecord = {
+		clickable: GuiObject,
+		target: GuiObject,
+		glow: Frame?,
+		grad: UIGradient?,
+		cur: number,
+		fadeTween: Tween?,
+	}
 
--- Assigned further below (light effect that follows the cursor)
-local AttachCursorGlow: ((GuiObject, GuiObject) -> ())? = nil
+	local activeGlows: { [GlowRecord]: boolean } = {}
 
-local function ApplyHoverBrighten(
-	clickableObj: GuiObject?,
-	targetColorObj: GuiObject?,
-	getBaseColorFn: (() -> Color3)?,
-	amount: number?,
-	duration: number?
-)
-	if not clickableObj or not targetColorObj then
-		return
-	end
-	local hoverAmount = amount or 0.14
-	local tweenTime = duration or 0.16
-	local isHovered = false
-
-	local function GetRestColor(): Color3
-		if getBaseColorFn then
-			return getBaseColorFn()
-		end
-		return targetColorObj.BackgroundColor3
-	end
-
-	local function ApplyVisual(hovered: boolean)
-		local base = GetRestColor()
-		local goalColor = hovered and BrightenColor(base, hoverAmount) or base
-		TweenService:Create(targetColorObj, TweenInfo.new(tweenTime, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-			BackgroundColor3 = goalColor,
-		}):Play()
-	end
-
-	clickableObj.MouseEnter:Connect(function()
-		if IsBlockedByOverlay(clickableObj) then
-			isHovered = false
+	local function EnsureGlow(rec: GlowRecord)
+		if rec.glow then
 			return
 		end
-		isHovered = true
-		ApplyVisual(true)
-	end)
+		local target = rec.target
+		local glow = Instance.new("Frame")
+		glow.Name = "CursorGlow"
+		glow.Size = UDim2.new(1, 0, 1, 0)
+		glow.Position = UDim2.new(0, 0, 0, 0)
+		glow.BackgroundColor3 = Color3.new(1, 1, 1)
+		glow.BackgroundTransparency = 1
+		glow.BorderSizePixel = 0
+		glow.Active = false
+		glow.ZIndex = target.ZIndex
 
-	clickableObj.MouseLeave:Connect(function()
-		isHovered = false
-		ApplyVisual(false)
-	end)
+		local srcCorner = target:FindFirstChildOfClass("UICorner")
+		if srcCorner then
+			local c = Instance.new("UICorner")
+			c.CornerRadius = srcCorner.CornerRadius
+			c.Parent = glow
+		end
 
-	TrackConn(UserInputService.InputChanged:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseMovement and isHovered then
-			if IsBlockedByOverlay(clickableObj) then
-				isHovered = false
-				ApplyVisual(false)
+		-- The light is a gradient that is brightest in the middle; it slides sideways with the cursor (Offset)
+		local grad = Instance.new("UIGradient")
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.22, 1),
+			NumberSequenceKeypoint.new(0.36, 0.95),
+			NumberSequenceKeypoint.new(0.5, GLOW_PEAK_ALPHA_TRANSPARENCY),
+			NumberSequenceKeypoint.new(0.64, 0.95),
+			NumberSequenceKeypoint.new(0.78, 1),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		grad.Parent = glow
+		glow.Parent = target
+
+		rec.glow = glow
+		rec.grad = grad
+	end
+
+	local function FadeGlow(rec: GlowRecord, visible: boolean)
+		local glow = rec.glow
+		if not glow then
+			return
+		end
+		if rec.fadeTween then
+			rec.fadeTween:Cancel()
+		end
+		local tw = TweenService:Create(
+			glow,
+			TweenInfo.new(visible and 0.18 or 0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ BackgroundTransparency = visible and 0 or 1 }
+		)
+		rec.fadeTween = tw
+		tw:Play()
+	end
+
+	-- Cursor position inside the element as a 0-1 fraction on the X axis (independent of any UIScale)
+	local function GetMouseFrac(target: GuiObject): number?
+		local w = target.AbsoluteSize.X
+		if w <= 0 then
+			return nil
+		end
+		local m = UserInputService:GetMouseLocation()
+		local off = GetGuiOriginOffset()
+		return math.clamp((m.X - off.X - target.AbsolutePosition.X) / w, 0, 1)
+	end
+
+	local function Deactivate(rec: GlowRecord)
+		if activeGlows[rec] then
+			activeGlows[rec] = nil
+			FadeGlow(rec, false)
+		end
+	end
+
+	AttachCursorGlow = function(clickable: GuiObject, target: GuiObject)
+		if not EnableCursorGlow then
+			return
+		end
+		local rec: GlowRecord = {
+			clickable = clickable,
+			target = target,
+			glow = nil,
+			grad = nil,
+			cur = 0.5,
+			fadeTween = nil,
+		}
+
+		clickable.MouseEnter:Connect(function()
+			if IsBlockedByOverlay(clickable) then
+				return
+			end
+			-- does not apply to very small elements (switches, swatches, thin bars)
+			local sz = target.AbsoluteSize
+			if sz.X < GLOW_MIN_W or sz.Y < GLOW_MIN_H then
+				return
+			end
+			EnsureGlow(rec)
+			local frac = GetMouseFrac(target)
+			if frac then
+				rec.cur = frac
+				if rec.grad then
+					rec.grad.Offset = Vector2.new(frac - 0.5, 0)
+				end
+			end
+			activeGlows[rec] = true
+			FadeGlow(rec, true)
+		end)
+
+		clickable.MouseLeave:Connect(function()
+			Deactivate(rec)
+		end)
+	end
+
+	TrackConn(RunService.RenderStepped:Connect(function(dt)
+		for rec in pairs(activeGlows) do
+			if not rec.target.Parent or IsBlockedByOverlay(rec.clickable) then
+				Deactivate(rec)
+			else
+				local frac = GetMouseFrac(rec.target)
+				if frac and rec.grad then
+					rec.cur = rec.cur + (frac - rec.cur) * math.min(1, dt * 18)
+					rec.grad.Offset = Vector2.new(rec.cur - 0.5, 0)
+				end
 			end
 		end
 	end))
-
-	if AttachCursorGlow then
-		AttachCursorGlow(clickableObj, targetColorObj)
-	end
 end
 
 local createdBlurEffect: BlurEffect? = nil
