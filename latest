@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.81
+-- ELGATO UI LIBRARY - V4.82
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -164,7 +164,7 @@ ColorSettingsReset = "Reset picker settings",
 ColorSettingsImage = "Image",
 UseImage = "Use image instead",
 UseImageDesc = "Show an image or decal",
-ImageOnlyWindow = "Only for the window background (Themes tab)",
+ImageOnlyWindow = "Only for the window and pop-up background (Themes tab)",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Tema guardado",
 BaseThemeNoOverwrite = "El tema base no se puede sobrescribir. Creá uno nuevo.",
@@ -312,7 +312,7 @@ ColorSettingsReset = "Reset picker settings",
 ColorSettingsImage = "Image",
 UseImage = "Use image instead",
 UseImageDesc = "Show an image or decal",
-ImageOnlyWindow = "Only for the window background (Themes tab)",
+ImageOnlyWindow = "Only for the window and pop-up background (Themes tab)",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Theme saved",
 BaseThemeNoOverwrite = "The base theme can't be overwritten. Create a new one.",
@@ -6702,6 +6702,132 @@ BindTheme(function()
 end)
 
 -- ==========================================
+-- 3D MOVEMENT (parallax that follows the mouse)
+-- Config["3DMovement"] = true turns it on. false / nil = the window is plain 2D (no movement at all).
+-- Config["3DMovementStrength"] (0 to 3, default 1) sets how strong it is.
+-- Layers (top bar, controls and body) move at different depths (UITransform: it does not touch the layout),
+-- the shadow moves the opposite way and a soft light follows the cursor.
+-- It runs in its own function so its locals do not count against the 200-locals limit.
+-- ==========================================
+if Config["3DMovement"] == true then
+	(function()
+		local strength = math.clamp(tonumber(Config["3DMovementStrength"]) or 1, 0, 3)
+		if strength <= 0 then
+			return
+		end
+
+		-- UITransform only exists on recent clients: without it only the shadow and the light are used
+		local function AddTransform(inst: GuiObject): any
+			local ok, tr = pcall(function()
+				local u = Instance.new("UITransform")
+				u.Translation = Vector2.new(0, 0)
+				u.Parent = inst
+				return u
+			end)
+			if ok then
+				return tr
+			end
+			return nil
+		end
+
+		local topLayer: any = AddTransform(Topbar)
+		local controlsLayer: any = AddTransform(TopControlsBar)
+		local bodyLayer: any = AddTransform(BodyContainer)
+
+		-- Light bands (one horizontal and one vertical) that follow the cursor
+		local function MakeBand(name: string, vertical: boolean): Frame
+			local band = Instance.new("Frame")
+			band.Name = name
+			band.BackgroundColor3 = Color3.new(1, 1, 1)
+			band.BorderSizePixel = 0
+			band.ZIndex = 2
+			if vertical then
+				band.Size = UDim2.new(1, 0, 0.7, 0)
+				band.Position = UDim2.new(0, 0, 0.15, 0)
+			else
+				band.Size = UDim2.new(0.7, 0, 1, 0)
+				band.Position = UDim2.new(0.15, 0, 0, 0)
+			end
+			local g = Instance.new("UIGradient")
+			g.Rotation = vertical and 90 or 0
+			g.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 0.955),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+			g.Parent = band
+			band.Parent = MainFrame
+			return band
+		end
+
+		local bandH = MakeBand("MoveLightBandX", false)
+		local bandV = MakeBand("MoveLightBandY", true)
+
+		-- Offset between the mouse and the GUI coordinates (same rule the blur and the color picker use)
+		local function GetPointerOffset3D(): Vector2
+			local off = GetGuiOriginOffset()
+			local offY = off.Y
+			if offY <= 0 then
+				local okInset, inset = pcall(function()
+					return game:GetService("GuiService"):GetGuiInset()
+				end)
+				if okInset and typeof(inset) == "Vector2" then
+					offY = inset.Y
+				end
+			end
+			return Vector2.new(off.X, offY)
+		end
+
+		local curX, curY = 0, 0
+		local lastX, lastY = 99, 99
+
+		TrackConn(RunService.RenderStepped:Connect(function(dt)
+			if not ScreenGui.Enabled or not MainFrame.Visible or MainFrame.GroupTransparency >= 0.99 then
+				return
+			end
+			local sz = MainFrame.AbsoluteSize
+			if sz.X <= 4 or sz.Y <= 4 then
+				return
+			end
+			local abs = MainFrame.AbsolutePosition
+			local m = UserInputService:GetMouseLocation()
+			local off = GetPointerOffset3D()
+			local cx = abs.X + sz.X / 2
+			local cy = abs.Y + sz.Y / 2
+			-- -1..1 depending on how far the cursor is from the center (it keeps working up to 160 px outside the window)
+			local tx = math.clamp((m.X - off.X - cx) / (sz.X / 2 + 160), -1, 1)
+			local ty = math.clamp((m.Y - off.Y - cy) / (sz.Y / 2 + 160), -1, 1)
+
+			local a = math.min(1, dt * 9)
+			curX += (tx - curX) * a
+			curY += (ty - curY) * a
+			if math.abs(curX - lastX) < 0.0008 and math.abs(curY - lastY) < 0.0008 then
+				return
+			end
+			lastX, lastY = curX, curY
+
+			local k = strength
+			if topLayer then
+				topLayer.Translation = Vector2.new(curX * 5 * k, curY * 3 * k)
+			end
+			if controlsLayer then
+				controlsLayer.Translation = Vector2.new(curX * 5 * k, curY * 3 * k)
+			end
+			if bodyLayer then
+				bodyLayer.Translation = Vector2.new(curX * 2.2 * k, curY * 1.4 * k)
+			end
+
+			-- shadow in the opposite direction (it stays "behind" the window)
+			OuterShadow.Position = UDim2.new(0.5, -curX * 8 * k, 0.5, 4 - curY * 8 * k)
+
+			-- light that follows the cursor
+			bandH.Position = UDim2.new(0.5 + curX * 0.4 - 0.35, 0, 0, 0)
+			bandV.Position = UDim2.new(0, 0, 0.5 + curY * 0.4 - 0.35, 0)
+		end))
+	end)()
+end
+
+-- ==========================================
 -- CLOSE CONFIRMATION MODAL
 -- ==========================================
 local cOverlay = Instance.new("Frame")
@@ -7040,7 +7166,9 @@ end, 0.16, 0.15)
 
 BindTheme(function()
 	PopupCard.BackgroundColor3 = ThemeState.PopupBg
-	PopupCard.BackgroundTransparency = ComputeAlphaTransparency(0, ThemeAlphaState.PopupBg)
+	-- with an image the image covers the pop-up background (and keeps its transparency)
+	local hasPopupImage = ImageKit.Attach(PopupCard, "PopupBgImage", MainFrame:GetAttribute("PopupBgImage"), math.clamp(1 - ThemeAlphaState.PopupBg, 0, 1), 0)
+	PopupCard.BackgroundTransparency = hasPopupImage and 1 or ComputeAlphaTransparency(0, ThemeAlphaState.PopupBg)
 	PopupTitleLbl.TextColor3 = ThemeState.TextColor
 	PopupContentLbl.TextColor3 = ThemeState.MutedText
 	DontShowLbl.TextColor3 = ThemeState.MutedText
@@ -8780,6 +8908,7 @@ local function SerializeCurrentTheme()
 		AccentLine = SerializeColor3(ThemeRaw.AccentLine),
 		PopupBg = SerializeColor3(ThemeRaw.PopupBg),
 		WindowBgImage = MainFrame:GetAttribute("WindowBgImage"),
+		PopupBgImage = MainFrame:GetAttribute("PopupBgImage"),
 		Alphas = {
 			WindowBg = ThemeAlphaState.WindowBg,
 			SidebarCard = ThemeAlphaState.SidebarCard,
@@ -8806,6 +8935,8 @@ local function ApplyThemeData(themeTbl: any)
 	-- window background image (themes saved without one clear it)
 	local winImg = ImageKit.Normalize(themeTbl.WindowBgImage)
 	MainFrame:SetAttribute("WindowBgImage", winImg)
+	local popImg = ImageKit.Normalize(themeTbl.PopupBgImage)
+	MainFrame:SetAttribute("PopupBgImage", popImg)
 	for k, _ in pairs(ThemeRaw) do
 		local dec = DeserializeColor3(themeTbl[k])
 		if dec then
@@ -8813,7 +8944,7 @@ local function ApplyThemeData(themeTbl: any)
 			local savedA = (type(themeTbl.Alphas) == "table" and tonumber(themeTbl.Alphas[k])) or 1
 			ThemeAlphaState[k] = math.clamp(savedA, 0, 1)
 			if type(ThemePickerSetters[k]) == "function" then
-				ThemePickerSetters[k](dec, ThemeAlphaState[k], k == "WindowBg" and winImg or nil)
+				ThemePickerSetters[k](dec, ThemeAlphaState[k], (k == "WindowBg" and winImg) or (k == "PopupBg" and popImg) or nil)
 			end
 		end
 	end
@@ -8831,6 +8962,7 @@ end
 
 local function ResetThemeToDefault()
 	MainFrame:SetAttribute("WindowBgImage", nil)
+	MainFrame:SetAttribute("PopupBgImage", nil)
 	for k, defCol in pairs(DefaultPalette) do
 		(ThemeState :: any)[k] = defCol
 		ThemeAlphaState[k] = 1
@@ -11836,12 +11968,14 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 					Default = (ThemeRaw :: any)[tKey],
 					Alpha = ThemeAlphaState[tKey] or 1,
 					_IsThemePicker = true,
-					_AllowImage = tKey == "WindowBg", -- only the window background can use an image
+					_AllowImage = (tKey == "WindowBg" or tKey == "PopupBg"), -- only the window and pop-up backgrounds can use an image
 					Callback = function(chosenCol: Color3, chosenAlpha: number, _transp: any, _grad: any, chosenImage: any)
 						(ThemeState :: any)[tKey] = chosenCol
 						ThemeAlphaState[tKey] = math.clamp(chosenAlpha or 1, 0, 1)
 						if tKey == "WindowBg" then
 							MainFrame:SetAttribute("WindowBgImage", chosenImage)
+						elseif tKey == "PopupBg" then
+							MainFrame:SetAttribute("PopupBgImage", chosenImage)
 						end
 						BroadcastThemeUpdate()
 					end,
