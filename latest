@@ -3025,9 +3025,10 @@ end
 BindTheme(function()
 	MainFrame.BackgroundColor3 = ThemeState.WindowBg
 	local windowTransp = ComputeAlphaTransparency(0, ThemeAlphaState.WindowBg)
-	-- the window background image uses the same transparency set in CreateWindow (Config.Transparency),
-	-- not the alpha of the color picker
-	local hasWindowImg = ImageKit.Attach(MainFrame, "WindowBgImage", MainFrame:GetAttribute("WindowBgImage"), rawTransparency, 0)
+	-- window background image transparency: if the window is transparent (CreateWindow Transparency > 0.3)
+	-- the image uses 0.5; otherwise it is opaque. (The color picker alpha does not affect it.)
+	local windowImgTransp = (rawTransparency > 0.3) and 0.5 or 0
+	local hasWindowImg = ImageKit.Attach(MainFrame, "WindowBgImage", MainFrame:GetAttribute("WindowBgImage"), windowImgTransp, 0)
 	MainFrame.BackgroundTransparency = hasWindowImg and 1 or windowTransp
 	MainStroke.Color = BrightenColor(ThemeState.WindowBg, 0.25)
 end)
