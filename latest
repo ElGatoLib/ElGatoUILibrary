@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.75
+-- ELGATO UI LIBRARY - V4.81
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -81,6 +81,7 @@ ThemeWindowBg = "Fondo Ventana",
 ThemeSidebarCard = "Botones / Tabs",
 ThemeContentBg = "Fondo Contenido",
 ThemeCardBg = "Fondo Tarjetas",
+ThemePopupBg = "Fondo Pop-up",
 ThemeTextColor = "Color Letras",
 ThemeMutedText = "Texto Secundario",
 ThemeIconColor = "Color Iconos",
@@ -160,6 +161,10 @@ ColorCopyGradient = "Copy gradient",
 ColorCopied = "Copied!",
 ColorCopyFailed = "Copy not supported",
 ColorSettingsReset = "Reset picker settings",
+ColorSettingsImage = "Image",
+UseImage = "Use image instead",
+UseImageDesc = "Show an image or decal",
+ImageOnlyWindow = "Only for the window background (Themes tab)",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Tema guardado",
 BaseThemeNoOverwrite = "El tema base no se puede sobrescribir. Creá uno nuevo.",
@@ -224,6 +229,7 @@ ThemeWindowBg = "Window Background",
 ThemeSidebarCard = "Buttons / Tabs",
 ThemeContentBg = "Content Background",
 ThemeCardBg = "Cards Background",
+ThemePopupBg = "Pop-up Background",
 ThemeTextColor = "Text Color",
 ThemeMutedText = "Secondary Text",
 ThemeIconColor = "Icons Color",
@@ -303,6 +309,10 @@ ColorCopyGradient = "Copy gradient",
 ColorCopied = "Copied!",
 ColorCopyFailed = "Copy not supported",
 ColorSettingsReset = "Reset picker settings",
+ColorSettingsImage = "Image",
+UseImage = "Use image instead",
+UseImageDesc = "Show an image or decal",
+ImageOnlyWindow = "Only for the window background (Themes tab)",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Theme saved",
 BaseThemeNoOverwrite = "The base theme can't be overwritten. Create a new one.",
@@ -1286,6 +1296,222 @@ local function PointerIsOverGui(obj: GuiObject, originOffset: Vector2): boolean
 	local pos = obj.AbsolutePosition
 	local size = obj.AbsoluteSize
 	return x >= pos.X and x <= pos.X + size.X and y >= pos.Y and y <= pos.Y + size.Y
+end
+
+-- ==========================================
+-- IMAGES AND DECALS (rbxassetid logic)
+-- Takes an Image id or a Decal id (number, "123", "rbxassetid://123", ...) and returns something an ImageLabel can show.
+-- The colorpicker "Use image instead" option (window background, Themes tab) and the icon helpers below use it.
+-- ==========================================
+local MarketplaceService = game:GetService("MarketplaceService")
+local DEFAULT_ICON = "rbxassetid://7072725737"
+local iconCache: { [number]: string } = {}
+
+-- Turns an id (Decal or Image) into something that can be displayed
+local function resolveAssetId(id: any): string
+	id = tonumber(id)
+	if not id then
+		return DEFAULT_ICON
+	end
+	if iconCache[id] then
+		return iconCache[id]
+	end
+
+	-- fallback that works for both Decals and Images
+	local result = "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
+
+	local ok, info = pcall(function()
+		return MarketplaceService:GetProductInfo(id)
+	end)
+
+	if ok and info then
+		if info.AssetTypeId == 1 then
+			-- 1 = Image: used directly
+			result = "rbxassetid://" .. id
+		elseif info.AssetTypeId == 13 then
+			-- 13 = Decal: the Image inside it is looked up
+			local okObj, objs = pcall(function()
+				return game:GetObjects("rbxassetid://" .. id)
+			end)
+			local decal = okObj and objs and objs[1]
+			if decal and decal:IsA("Decal") and decal.Texture ~= "" then
+				result = decal.Texture
+			end
+			-- if GetObjects does not work, the rbxthumb stays, which works anyway
+		end
+	end
+
+	iconCache[id] = result
+	return result
+end
+
+local function formatIcon(id: any): string
+	if id == nil or id == "" then
+		return DEFAULT_ICON
+	end
+	-- number or numeric string -> Decal or Image, it is resolved by itself
+	if type(id) == "number" or (type(id) == "string" and tonumber(id)) then
+		return resolveAssetId(id)
+	end
+	if type(id) == "string" then
+		-- "rbxassetid://123" also goes through the detection
+		local num = id:match("^rbxassetid://(%d+)$")
+		if num then
+			return resolveAssetId(num)
+		end
+		-- rbxthumb, http or icon name -> as it is
+		return id
+	end
+	return DEFAULT_ICON
+end
+
+-- Your images in one place (change the ids for yours: Decal or Image both work)
+local Assets = {
+	Logo = 129122137862732,
+	Fallback = 7072725737,
+}
+
+-- Named ids: they are registered already resolved and in table form, so they also accept rbxthumb:// (decals)
+local function asIconEntry(id: any): any
+	return {
+		Image = formatIcon(id),
+		ImageRectSize = Vector2.new(0, 0),
+		ImageRectPosition = Vector2.new(0, 0),
+	}
+end
+
+ElGatoLib.Assets = Assets
+ElGatoLib.FormatIcon = formatIcon
+ElGatoLib.AsIconEntry = asIconEntry
+
+-- ElGatoUI.RegisterImageIcons({ miLogo = 123456, otro = "rbxassetid://789" }, packName?)
+-- After that they are used like any other icon ("miLogo").
+ElGatoLib.RegisterImageIcons = function(map: any, packName: string?)
+	if type(map) ~= "table" then
+		return
+	end
+	local entries = {}
+	for name, id in pairs(map) do
+		entries[tostring(name)] = asIconEntry(id)
+	end
+	IconSystem.AddIcons(packName or IconSystem.Type or "lucide", entries)
+end
+
+-- ElGatoUI("rbxassetid://123") (or just ElGatoUI(123)) returns the image ready to use in an ImageLabel
+do
+	local currentMeta = getmetatable(ElGatoLib)
+	if currentMeta == nil then
+		pcall(setmetatable, ElGatoLib, {
+			__call = function(_, id: any)
+				return formatIcon(id)
+			end,
+		})
+	elseif type(currentMeta) == "table" and currentMeta.__call == nil then
+		pcall(function()
+			currentMeta.__call = function(_, id: any)
+				return formatIcon(id)
+			end
+		end)
+	end
+end
+
+local ImageKit: { [string]: any } = {}
+
+-- Gets the numeric id out of what was typed: 123 / rbxassetid://123 / ElGatoUI("rbxassetid://123") / ...?id=123
+function ImageKit.ParseId(text: any): string?
+	if type(text) == "number" then
+		if text > 0 then
+			return tostring(math.floor(text))
+		end
+		return nil
+	end
+	if type(text) ~= "string" then
+		return nil
+	end
+	return text:match("rbxassetid://%s*(%d+)") or text:match("[?&]id=(%d+)") or text:match("^%s*(%d+)%s*$")
+end
+
+-- "rbxassetid://ID" or nil
+function ImageKit.Normalize(raw: any): string?
+	local id = ImageKit.ParseId(raw)
+	if id then
+		return "rbxassetid://" .. id
+	end
+	return nil
+end
+
+-- What the textbox shows: ElGatoUI("rbxassetid://ID")
+function ImageKit.DisplayText(assetStr: string?): string
+	if not assetStr or assetStr == "" then
+		return ""
+	end
+	return 'ElGatoUI("' .. assetStr .. '")'
+end
+
+-- Creates / updates / removes an ImageLabel child (named `name`) that shows an image or decal. Returns true if shown.
+function ImageKit.Attach(inst: GuiObject, name: string, assetStr: string?, imageTransparency: number, zIndex: number): boolean
+	local img: any = inst:FindFirstChild(name)
+	local id = assetStr and ImageKit.ParseId(assetStr) or nil
+	if not id then
+		if img then
+			img:Destroy()
+		end
+		return false
+	end
+	if not img or not img:IsA("ImageLabel") then
+		img = Instance.new("ImageLabel")
+		img.Name = name
+		img.Size = UDim2.new(1, 0, 1, 0)
+		img.BackgroundTransparency = 1
+		img.BorderSizePixel = 0
+		img.ScaleType = Enum.ScaleType.Crop
+		img.Active = false
+		local corner = inst:FindFirstChildOfClass("UICorner")
+		if corner then
+			local c = Instance.new("UICorner")
+			c.CornerRadius = corner.CornerRadius
+			c.Parent = img
+		end
+		img.Parent = inst
+	end
+	img.ZIndex = zIndex
+	img.ImageTransparency = imageTransparency
+	if img:GetAttribute("AssetId") ~= id then
+		img:SetAttribute("AssetId", id)
+		-- instant preview (thumbnails work for images and decals), then the resolved one when it is ready
+		img.Image = "rbxthumb://type=Asset&id=" .. id .. "&w=420&h=420"
+		local cached = iconCache[tonumber(id) :: number]
+		if cached then
+			img.Image = cached
+		else
+			task.spawn(function()
+				local resolved = resolveAssetId(id)
+				if img.Parent and img:GetAttribute("AssetId") == id then
+					img.Image = resolved
+				end
+			end)
+		end
+	end
+	return true
+end
+
+-- Paints a swatch with an image (ImageLabel named "CPImage" on top of it) instead of a color. nil removes it.
+function ImageKit.ApplyToSwatch(inst: GuiObject, assetStr: string?, alpha: number, maxTransparency: number?)
+	local maxT = maxTransparency or 1
+	if ImageKit.Attach(inst, "CPImage", assetStr, math.clamp(1 - alpha, 0, maxT), inst.ZIndex) then
+		inst.BackgroundTransparency = 1 -- the image replaces the color
+	end
+end
+
+-- Window background image (Themes tab > window background): it sits behind everything inside the window
+function ImageKit.ApplyToWindow(frame: GuiObject, assetStr: string?, alpha: number)
+	ImageKit.Attach(frame, "WindowBgImage", assetStr, math.clamp(1 - alpha, 0, 1), 0)
+end
+
+-- One call for every swatch: gradient / image / flat color
+function ImageKit.Paint(inst: GuiObject, gradient: any, image: string?, color: Color3, alpha: number, maxTransparency: number?)
+	GradKit.ApplyToSwatch(inst, (not image) and gradient or nil, color, alpha, maxTransparency)
+	ImageKit.ApplyToSwatch(inst, image, alpha, maxTransparency)
 end
 
 local function MeasureWrappedTextHeight(textStr: string, fontEnum: Enum.Font, textSize: number, maxWidth: number): number
@@ -2295,6 +2521,7 @@ local DefaultPalette = {
 	MinBtnBg = ThemeName == "Light" and Color3.fromRGB(145, 148, 156) or Color3.fromRGB(48, 48, 54),
 	CloseBtnBg = ThemeName == "Light" and Color3.fromRGB(145, 148, 156) or Color3.fromRGB(48, 48, 54),
 	AccentLine = Color3.fromRGB(115, 145, 245),
+	PopupBg = ThemeName == "Light" and Color3.fromRGB(165, 168, 175) or Color3.fromRGB(36, 36, 40),
 }
 
 local ThemeRaw = {
@@ -2309,6 +2536,7 @@ local ThemeRaw = {
 	MinBtnBg = DefaultPalette.MinBtnBg,
 	CloseBtnBg = DefaultPalette.CloseBtnBg,
 	AccentLine = DefaultPalette.AccentLine,
+	PopupBg = DefaultPalette.PopupBg,
 }
 
 local ThemeAlphaState: { [string]: number } = {}
@@ -2317,7 +2545,7 @@ for k in pairs(ThemeRaw) do
 end
 
 -- REAL ALPHA IN THE THEME: lowering a color's alpha blends it with the color "behind" it.
--- (WindowBg, MinBtnBg and CloseBtnBg use real transparency, the rest are blended.)
+-- (WindowBg, MinBtnBg, CloseBtnBg and PopupBg use real transparency, the rest are blended.)
 -- ThemeRaw stores the chosen colors; ThemeState returns the color already blended with its alpha.
 local ThemeAlphaBlendTarget: { [string]: string } = {
 	SidebarCard = "WindowBg",
@@ -2768,6 +2996,7 @@ BindTheme(function()
 	MainFrame.BackgroundColor3 = ThemeState.WindowBg
 	MainFrame.BackgroundTransparency = ComputeAlphaTransparency(0, ThemeAlphaState.WindowBg)
 	MainStroke.Color = BrightenColor(ThemeState.WindowBg, 0.25)
+	ImageKit.ApplyToWindow(MainFrame, MainFrame:GetAttribute("WindowBgImage"), ThemeAlphaState.WindowBg)
 end)
 
 -- ==========================================
@@ -3041,7 +3270,7 @@ end)
 -- ==========================================
 -- COLORPICKER MODAL (WITH REAL ALPHA APPLIED)
 -- ==========================================
-local OpenColorPickerModal: ((string, Color3, number, ((Color3, number, any?) -> ())?, Color3?, number?, any?, boolean?, any?) -> ())? = nil
+local OpenColorPickerModal: ((string, Color3, number, ((Color3, number, any?, any?) -> ())?, Color3?, number?, any?, boolean?, any?, any?, any?, boolean?) -> ())? = nil
 
 do
 	local PICKER_W = 456
@@ -3095,7 +3324,7 @@ do
 	-- ==========================================
 	-- CUSTOM COLORS (saved in the workspace, with alpha)
 	-- ==========================================
-	local CustomColors: { { Color: Color3, Alpha: number, Gradient: any? } } = {}
+	local CustomColors: { { Color: Color3, Alpha: number, Gradient: any?, Image: string? } } = {}
 	local MAX_CUSTOM_COLORS = 120
 
 	-- Custom colors live in <Library>/PersonalizatedColors/PersonalizatedColors.json,
@@ -3120,6 +3349,7 @@ do
 				Color = SerializeColor3(entry.Color),
 				Alpha = entry.Alpha,
 				Gradient = GradKit.Serialize(entry.Gradient),
+				Image = entry.Image,
 			}
 		end
 		pcall(SaveJsonFile, GetCustomColorsFolder(), GetCustomColorsPath(), { Colors = list })
@@ -3154,6 +3384,7 @@ do
 						Color = col,
 						Alpha = math.clamp(tonumber(item.Alpha) or 1, 0, 1),
 						Gradient = grad,
+						Image = ImageKit.Normalize(item.Image),
 					}
 				end
 			end
@@ -3163,20 +3394,30 @@ do
 		end
 	end
 
-	local function AddCustomColor(col: Color3, alpha: number, gradient: any?)
+	local function AddCustomColor(col: Color3, alpha: number, gradient: any?, image: any?)
 		local a = math.clamp(tonumber(alpha) or 1, 0, 1)
 		local hex = ColorToHex(col)
-		local grad = GradKit.Normalize(gradient)
+		local img = ImageKit.Normalize(image)
+		local grad = (not img) and GradKit.Normalize(gradient) or nil
 		for _, entry in ipairs(CustomColors) do
-			if grad then
-				if GradKit.Equal(entry.Gradient, grad) then
+			if img then
+				if entry.Image == img then
 					return -- already exists
 				end
-			elseif entry.Gradient == nil and ColorToHex(entry.Color) == hex and math.abs(entry.Alpha - a) < 0.005 then
+			elseif grad then
+				if entry.Image == nil and GradKit.Equal(entry.Gradient, grad) then
+					return -- already exists
+				end
+			elseif
+				entry.Image == nil
+				and entry.Gradient == nil
+				and ColorToHex(entry.Color) == hex
+				and math.abs(entry.Alpha - a) < 0.005
+			then
 				return -- already exists
 			end
 		end
-		CustomColors[#CustomColors + 1] = { Color = col, Alpha = a, Gradient = grad }
+		CustomColors[#CustomColors + 1] = { Color = col, Alpha = a, Gradient = grad, Image = img }
 		if #CustomColors > MAX_CUSTOM_COLORS then
 			table.remove(CustomColors, 1)
 		end
@@ -3203,7 +3444,7 @@ do
 	-- ==========================================
 	-- "VIEW ALL COLORS" WINDOW (list of custom colors)
 	-- ==========================================
-	local function BuildAllColorsWindow(zBase: number, parentFrame: Instance, onPick: (Color3, number, any?) -> ())
+	local function BuildAllColorsWindow(zBase: number, parentFrame: Instance, onPick: (Color3, number, any?, any?) -> ())
 		local function Z(n: number): number
 			return n + zBase
 		end
@@ -3393,7 +3634,7 @@ do
 				sw.AutoButtonColor = false
 				sw.ZIndex = Z(68)
 				sw.Parent = cell
-				GradKit.ApplyToSwatch(sw, entry.Gradient, entry.Color, entry.Alpha, 1)
+				ImageKit.Paint(sw, entry.Gradient, entry.Image, entry.Color, entry.Alpha, 1)
 				AddCorner(sw, 9)
 				local swStroke = AddStroke(sw, Color3.new(1, 1, 1), 1, 0.8)
 				sw.MouseEnter:Connect(function()
@@ -3406,7 +3647,7 @@ do
 					if closing then
 						return
 					end
-					onPick(entry.Color, entry.Alpha, entry.Gradient)
+					onPick(entry.Color, entry.Alpha, entry.Gradient, entry.Image)
 					CloseWindow()
 				end)
 
@@ -3781,6 +4022,65 @@ do
 			end
 		end)
 
+		-- ---------- Image ----------
+		MakeSection(Tr("ColorSettingsImage"))
+
+		local imageRow, imageDesc = MakeRow(Tr("UseImage"), Tr("UseImageDesc"))
+		local tImage = MakeToggle(imageRow, function(v: boolean)
+			api.SetImageEnabled(v)
+		end)
+
+		-- appears only while "Use image instead" is on
+		order += 1
+		local imageBoxRow = Instance.new("Frame")
+		imageBoxRow.Size = UDim2.new(1, 0, 0, 40)
+		imageBoxRow.BackgroundColor3 = ROW_BG
+		imageBoxRow.BorderSizePixel = 0
+		imageBoxRow.LayoutOrder = order
+		imageBoxRow.Visible = false
+		imageBoxRow.ZIndex = Z(76)
+		imageBoxRow.Parent = scroll
+		AddCorner(imageBoxRow, 10)
+		AddBorder(imageBoxRow, FIELD_STROKE, 1, 0.3)
+
+		local imageBox = Instance.new("TextBox")
+		imageBox.Name = "ImageIdBox"
+		imageBox.Size = UDim2.new(1, -20, 0, 26)
+		imageBox.Position = UDim2.new(0, 10, 0.5, -13)
+		imageBox.BackgroundColor3 = Color3.fromRGB(26, 26, 31)
+		imageBox.BorderSizePixel = 0
+		imageBox.ClearTextOnFocus = false
+		imageBox.Text = ""
+		imageBox.PlaceholderText = 'ElGatoUI("rbxassetid://...")'
+		imageBox.PlaceholderColor3 = MUTED
+		imageBox.TextColor3 = TXT
+		imageBox.Font = Enum.Font.GothamMedium
+		imageBox.TextSize = 11
+		imageBox.TextXAlignment = Enum.TextXAlignment.Left
+		imageBox.TextTruncate = Enum.TextTruncate.AtEnd
+		imageBox.ZIndex = Z(77)
+		imageBox.Parent = imageBoxRow
+		AddCorner(imageBox, 8)
+		local boxPad = Instance.new("UIPadding")
+		boxPad.PaddingLeft = UDim.new(0, 8)
+		boxPad.PaddingRight = UDim.new(0, 8)
+		boxPad.Parent = imageBox
+		local boxStroke = AddBorder(imageBox, FIELD_STROKE, 1, 0.3)
+
+		-- Typing just the id (or rbxassetid://id) turns the text into ElGatoUI("rbxassetid://ID")
+		imageBox.FocusLost:Connect(function()
+			local shown, valid = api.SetImageText(imageBox.Text)
+			imageBox.Text = shown
+			if not valid then
+				boxStroke.Color = Color3.fromRGB(220, 90, 90)
+				boxStroke.Transparency = 0
+				task.delay(0.9, function()
+					boxStroke.Color = FIELD_STROKE
+					boxStroke.Transparency = 0.3
+				end)
+			end
+		end)
+
 		-- ---------- Picker ----------
 		MakeSection(Tr("ColorSettingsPicker"))
 
@@ -3859,6 +4159,15 @@ do
 			evenBtn.TextTransparency = s.Enabled and 0 or 0.5
 			reverseBtn.TextTransparency = s.Enabled and 0 or 0.5
 			copyGradBtn.TextTransparency = s.Enabled and 0 or 0.5
+			tImage.Set(s.ImageEnabled, true)
+			tImage.SetDisabled(not s.ImageAllowed)
+			if imageDesc then
+				imageDesc.Text = s.ImageAllowed and Tr("UseImageDesc") or Tr("ImageOnlyWindow")
+			end
+			imageBoxRow.Visible = s.ImageEnabled and s.ImageAllowed
+			if not imageBox:IsFocused() then
+				imageBox.Text = s.ImageText
+			end
 			sRead.Set(s.Readout)
 			sSnap.Set(s.Snap)
 			tQuick.Set(s.Quick, true)
@@ -4459,6 +4768,9 @@ do
 		local ST: any = { Readout = "HEX", Snap = 0, Quick = true, Hint = true }
 		local defaultGradient: any? = nil
 		local settingsRefresh: (() -> ())? = nil
+		-- "Use image instead": an image / decal id replaces the color (exclusive with gradient mode)
+		local IM: any = { Enabled = false, Id = nil, Allowed = false }
+		local defaultImage: string? = nil
 
 		local function CloneStops(src: { any }): { any }
 			local out = {}
@@ -4491,7 +4803,7 @@ do
 			dirThumbChecker.Visible = on
 			dirThumb.Visible = on
 			barGrad.Enabled = on
-			previewLbl.Visible = not on
+			previewLbl.Visible = not on and not (IM.Enabled and IM.Id ~= nil)
 			if on then
 				local keysC, keysT = {}, {}
 				for i, st in ipairs(GS.Stops) do
@@ -4599,6 +4911,9 @@ do
 				previewSwatch.BackgroundColor3 = curCol
 				previewSwatch.BackgroundTransparency = math.clamp(1 - alphaVal, 0, 1)
 			end
+			local imageShown = IM.Enabled and IM.Id ~= nil
+			ImageKit.ApplyToSwatch(previewSwatch, imageShown and IM.Id or nil, alphaVal, 1)
+			previewLbl.Visible = not GS.Enabled and not imageShown
 
 			svDot.BackgroundColor3 = curCol
 			hueKnob.BackgroundColor3 = pureHue
@@ -4642,6 +4957,8 @@ do
 				gd = GS.Dir,
 				gi = GS.Sel,
 				gs = CloneStops(GS.Stops),
+				ie = IM.Enabled,
+				ii = IM.Id,
 			}
 		end
 
@@ -4652,6 +4969,9 @@ do
 				or math.abs(a.v - b.v) >= 0.0001
 				or math.abs(a.a - b.a) >= 0.0001
 			then
+				return false
+			end
+			if a.ie ~= b.ie or a.ii ~= b.ii then
 				return false
 			end
 			if a.ge ~= b.ge or a.gd ~= b.gd or #a.gs ~= #b.gs then
@@ -4678,6 +4998,11 @@ do
 			GS.Dir = snap.gd or "Horizontal"
 			GS.Sel = math.clamp(snap.gi or 1, 1, math.max(1, #GS.Stops))
 			GS.Enabled = snap.ge == true and GS.Allowed and #GS.Stops >= 2
+			IM.Enabled = snap.ie == true and IM.Allowed
+			IM.Id = snap.ii
+			if IM.Enabled then
+				GS.Enabled = false
+			end
 			RefreshGradientUI()
 			SyncPickerUI(false)
 		end
@@ -4771,8 +5096,15 @@ do
 				GS.Stops[i] = { pos = st.Pos, h = h, s = s, v = v, a = st.Alpha }
 			end
 			GS.Enabled = true
+			IM.Enabled = false
 			GS.Sel = 1
 			LoadSelectedStop()
+		end
+
+		local function LoadImage(assetStr: string)
+			IM.Enabled = true
+			IM.Id = assetStr
+			GS.Enabled = false
 		end
 
 		local function SetGradientEnabled(on: boolean)
@@ -4781,6 +5113,7 @@ do
 			end
 			local before = Snapshot()
 			if on then
+				IM.Enabled = false -- gradient mode and image mode exclude each other
 				if #GS.Stops < 2 then
 					local first = { pos = 0, h = hueVal, s = satVal, v = valVal, a = alphaVal }
 					GS.Stops = { first, CompanionStop(first) }
@@ -4856,6 +5189,50 @@ do
 			SpreadStopsEvenly()
 			RefreshGradientUI()
 			CommitChange(before)
+		end
+
+		local function CurrentImage(): string?
+			if IM.Enabled and IM.Id then
+				return IM.Id
+			end
+			return nil
+		end
+
+		-- Turning it on switches gradient mode off (its colors are kept in case it is turned on again)
+		local function SetImageEnabled(on: boolean)
+			if on == IM.Enabled or (on and not IM.Allowed) then
+				return
+			end
+			local before = Snapshot()
+			IM.Enabled = on
+			if on then
+				GS.Enabled = false
+			end
+			RefreshGradientUI()
+			SyncPickerUI(false)
+			CommitChange(before)
+		end
+
+		-- text typed in the box -> (text to show, valid). Only the id is needed: it becomes ElGatoUI("rbxassetid://ID")
+		local function SetImageText(text: string): (string, boolean)
+			local trimmed = string.gsub(tostring(text or ""), "^%s*(.-)%s*$", "%1")
+			local newId: string? = nil
+			if trimmed ~= "" then
+				newId = ImageKit.Normalize(trimmed)
+				if not newId then
+					return ImageKit.DisplayText(IM.Id), false -- not an id: keep the current one
+				end
+			end
+			if newId ~= IM.Id then
+				local before = Snapshot()
+				IM.Id = newId
+				SyncPickerUI(false)
+				CommitChange(before)
+				if settingsRefresh then
+					settingsRefresh()
+				end
+			end
+			return ImageKit.DisplayText(IM.Id), true
 		end
 
 		for _, pr in ipairs(presetButtons) do
@@ -5036,8 +5413,13 @@ do
 					Snap = ST.Snap,
 					Quick = ST.Quick,
 					Hint = ST.Hint,
+					ImageEnabled = IM.Enabled,
+					ImageAllowed = IM.Allowed,
+					ImageText = ImageKit.DisplayText(IM.Id),
 				}
 			end,
+			SetImageEnabled = SetImageEnabled,
+			SetImageText = SetImageText,
 			SetEnabled = SetGradientEnabled,
 			SetDirection = SetGradientDirection,
 			SetCount = SetStopCount,
@@ -5128,6 +5510,7 @@ do
 			local chosen = Color3.fromHSV(hueVal, satVal, valVal)
 			local chosenAlpha = alphaVal
 			local chosenGradient = CurrentGradient()
+			local chosenImage = CurrentImage()
 			if chosenGradient then
 				-- the plain color / alpha are the ones of the first stop
 				chosen = chosenGradient.Stops[1].Color
@@ -5145,7 +5528,7 @@ do
 				backdrop.Visible = false
 				closing = false
 				if applied and onApplyCallback then
-					onApplyCallback(chosen, chosenAlpha, chosenGradient)
+					onApplyCallback(chosen, chosenAlpha, chosenGradient, chosenImage)
 				end
 			end)
 		end
@@ -5216,12 +5599,15 @@ do
 			titleStr: string,
 			startCol: Color3,
 			startAlpha: number,
-			cb: ((Color3, number, any?) -> ())?,
+			cb: ((Color3, number, any?, any?) -> ())?,
 			defCol: Color3?,
 			defAlpha: number?,
 			startGradient: any?,
 			allowGradient: boolean?,
-			defGradient: any?
+			defGradient: any?,
+			startImage: any?,
+			defImage: any?,
+			allowImage: boolean?
 		)
 			local baseTitle = tostring(titleStr or Tr("ColorpickerTitle"))
 			pTitle:SetAttribute("BaseTitle", baseTitle)
@@ -5240,6 +5626,10 @@ do
 			GS.Sel = 1
 			GS.Dir = "Horizontal"
 			defaultGradient = GS.Allowed and GradKit.Normalize(defGradient) or nil
+			IM.Allowed = allowImage == true
+			IM.Enabled = false
+			IM.Id = nil
+			defaultImage = IM.Allowed and ImageKit.Normalize(defImage) or nil
 			settingsPageApi.Close()
 
 			undoStack = {}
@@ -5251,6 +5641,10 @@ do
 			local startGrad = GS.Allowed and GradKit.Normalize(startGradient) or nil
 			if startGrad then
 				LoadGradient(startGrad)
+			end
+			local startImg = IM.Allowed and ImageKit.Normalize(startImage) or nil
+			if startImg then
+				LoadImage(startImg)
 			end
 			RefreshGradientUI()
 			SyncPickerUI(false)
@@ -5279,10 +5673,13 @@ do
 		if resetBtn then
 			resetBtn.MouseButton1Click:Connect(function()
 				local before = Snapshot()
-				if defaultGradient and GS.Allowed then
+				if defaultImage and IM.Allowed then
+					LoadImage(defaultImage)
+				elseif defaultGradient and GS.Allowed then
 					LoadGradient(defaultGradient)
 				else
 					GS.Enabled = false
+					IM.Enabled = false
 					local h, s, v = Color3.toHSV(defaultColor)
 					hueVal, satVal, valVal = h, s, v
 					alphaVal = defaultAlpha
@@ -5300,7 +5697,7 @@ do
 				if g then
 					c, a = g.Stops[1].Color, g.Stops[1].Alpha
 				end
-				opts.OnPlus(c, a, g)
+				opts.OnPlus(c, a, g, CurrentImage())
 			end)
 		end
 
@@ -5311,13 +5708,19 @@ do
 		end
 
 		-- Applies a color from outside (for example when picking one from "View all colors")
-		local function ApplyExternalColor(c: Color3, a: number, gradient: any?)
+		local function ApplyExternalColor(c: Color3, a: number, gradient: any?, image: any?)
 			local before = Snapshot()
 			local g = GS.Allowed and GradKit.Normalize(gradient) or nil
-			if g then
+			local img = IM.Allowed and ImageKit.Normalize(image) or nil
+			if img then
+				SetFromColor(c)
+				alphaVal = math.clamp(tonumber(a) or 1, 0, 1)
+				LoadImage(img)
+			elseif g then
 				LoadGradient(g)
 			else
 				GS.Enabled = false
+				IM.Enabled = false
 				SetFromColor(c)
 				alphaVal = math.clamp(tonumber(a) or 1, 0, 1)
 			end
@@ -5361,14 +5764,14 @@ do
 	mainPicker = BuildPicker({
 		IsMain = true,
 		Z = 0,
-		OnPlus = function(curCol: Color3, curAlpha: number, curGrad: any?)
+		OnPlus = function(curCol: Color3, curAlpha: number, curGrad: any?, curImg: any?)
 			if customPicker then
-				customPicker.Open(Tr("CustomColorTitle"), curCol, curAlpha, function(newCol: Color3, newAlpha: number, newGrad: any?)
-					AddCustomColor(newCol, newAlpha, newGrad)
+				customPicker.Open(Tr("CustomColorTitle"), curCol, curAlpha, function(newCol: Color3, newAlpha: number, newGrad: any?, newImg: any?)
+					AddCustomColor(newCol, newAlpha, newGrad, newImg)
 					if mainPicker then
 						mainPicker.FlashSaved()
 					end
-				end, nil, nil, curGrad, true, nil)
+				end, nil, nil, curGrad, true, nil, nil, nil, false)
 			end
 		end,
 		OnViewAll = function()
@@ -5385,9 +5788,9 @@ do
 		ApplyTextKey = "CustomColorCreate",
 	})
 
-	allColorsWindow = BuildAllColorsWindow(12, mainPicker.Backdrop, function(pickedCol: Color3, pickedAlpha: number, pickedGrad: any?)
+	allColorsWindow = BuildAllColorsWindow(12, mainPicker.Backdrop, function(pickedCol: Color3, pickedAlpha: number, pickedGrad: any?, pickedImg: any?)
 		if mainPicker then
-			mainPicker.ApplyColor(pickedCol, pickedAlpha, pickedGrad)
+			mainPicker.ApplyColor(pickedCol, pickedAlpha, pickedGrad, pickedImg)
 		end
 	end)
 
@@ -5549,9 +5952,11 @@ end, 0.16, 0.15)
 
 BindTheme(function()
 	Topbar.BackgroundColor3 = ThemeState.WindowBg
-	Topbar.BackgroundTransparency = ComputeAlphaTransparency(panelTransp, ThemeAlphaState.WindowBg)
+	-- with a window background image the top bars are see-through so the image continues behind them
+	local hasWindowImage = MainFrame:GetAttribute("WindowBgImage") ~= nil
+	Topbar.BackgroundTransparency = hasWindowImage and 1 or ComputeAlphaTransparency(panelTransp, ThemeAlphaState.WindowBg)
 	TopControlsBar.BackgroundColor3 = ThemeState.WindowBg
-	TopControlsBar.BackgroundTransparency = ComputeAlphaTransparency(panelTransp, ThemeAlphaState.WindowBg)
+	TopControlsBar.BackgroundTransparency = hasWindowImage and 1 or ComputeAlphaTransparency(panelTransp, ThemeAlphaState.WindowBg)
 	Title.TextColor3 = ThemeState.TextColor
 	if PartnerLbl then
 		PartnerLbl.TextColor3 = ThemeState.MutedText
@@ -6006,9 +6411,10 @@ local function RefreshSearchResults(queryText: string)
 				swStroke.Thickness = 1
 				swStroke.Transparency = 0.4
 				swStroke.Parent = swatchBtn
-				GradKit.ApplyToSwatch(
+				ImageKit.Paint(
 					swatchBtn,
 					item.GetGradient and item.GetGradient() or nil,
+					item.GetImage and item.GetImage() or nil,
 					item.GetColor and item.GetColor() or Color3.fromRGB(0, 255, 0),
 					item.GetAlpha and item.GetAlpha() or 1,
 					0.9
@@ -6019,7 +6425,7 @@ local function RefreshSearchResults(queryText: string)
 				end
 
 				ApplyHoverBrighten(swatchBtn, swatchBtn, function()
-					if item.GetGradient and item.GetGradient() then
+					if (item.GetGradient and item.GetGradient()) or (item.GetImage and item.GetImage()) then
 						return Color3.new(1, 1, 1) -- a gradient swatch is white underneath (the gradient gives the color)
 					end
 					return item.GetColor and item.GetColor() or Color3.fromRGB(0, 255, 0)
@@ -6027,8 +6433,8 @@ local function RefreshSearchResults(queryText: string)
 
 				local function OpenPickerFromSearch()
 					if type(item.Activate) == "function" then
-						item.Activate(function(chosenCol: Color3, chosenAlpha: number, chosenGradient: any?)
-							GradKit.ApplyToSwatch(swatchBtn, chosenGradient, chosenCol, chosenAlpha or 1, 0.9)
+						item.Activate(function(chosenCol: Color3, chosenAlpha: number, chosenGradient: any?, chosenImage: any?)
+							ImageKit.Paint(swatchBtn, chosenGradient, chosenImage, chosenCol, chosenAlpha or 1, 0.9)
 						end)
 					end
 				end
@@ -6495,7 +6901,8 @@ local PopupCard = Instance.new("CanvasGroup")
 PopupCard.Name = "ElGatoPopupCard"
 PopupCard.Size = UDim2.new(0, 390, 0, 196)
 PopupCard.Position = UDim2.new(0.5, -195, 0.5, -88)
-PopupCard.BackgroundColor3 = ThemeState.WindowBg
+PopupCard.BackgroundColor3 = ThemeState.PopupBg
+PopupCard.BackgroundTransparency = ComputeAlphaTransparency(0, ThemeAlphaState.PopupBg)
 PopupCard.BorderSizePixel = 0
 PopupCard.GroupTransparency = 1
 PopupCard.Active = true
@@ -6632,7 +7039,8 @@ ApplyHoverBrighten(PopupContinueBtn, PopupContinueBtn, function()
 end, 0.16, 0.15)
 
 BindTheme(function()
-	PopupCard.BackgroundColor3 = ThemeState.WindowBg
+	PopupCard.BackgroundColor3 = ThemeState.PopupBg
+	PopupCard.BackgroundTransparency = ComputeAlphaTransparency(0, ThemeAlphaState.PopupBg)
 	PopupTitleLbl.TextColor3 = ThemeState.TextColor
 	PopupContentLbl.TextColor3 = ThemeState.MutedText
 	DontShowLbl.TextColor3 = ThemeState.MutedText
@@ -8250,6 +8658,7 @@ local function BuildConfigPayload()
 				Color = SerializeColor3(cp.GetColor()),
 				Alpha = cp.GetAlpha(),
 				Gradient = type(cp.GetGradient) == "function" and GradKit.Serialize(cp.GetGradient()) or nil,
+				Image = type(cp.GetImage) == "function" and cp.GetImage() or nil,
 			}
 		end
 	end
@@ -8324,7 +8733,7 @@ local function ApplyConfigPayload(data: any): boolean
 					local decodedAlpha = tonumber(savedCp.Alpha)
 					local decodedGradient = GradKit.Deserialize(savedCp.Gradient)
 					if decodedCol then
-						cp.Set(decodedCol, decodedAlpha, nil, decodedGradient)
+						cp.Set(decodedCol, decodedAlpha, nil, decodedGradient, ImageKit.Normalize(savedCp.Image))
 					end
 				end
 			end
@@ -8369,6 +8778,8 @@ local function SerializeCurrentTheme()
 		MinBtnBg = SerializeColor3(ThemeRaw.MinBtnBg),
 		CloseBtnBg = SerializeColor3(ThemeRaw.CloseBtnBg),
 		AccentLine = SerializeColor3(ThemeRaw.AccentLine),
+		PopupBg = SerializeColor3(ThemeRaw.PopupBg),
+		WindowBgImage = MainFrame:GetAttribute("WindowBgImage"),
 		Alphas = {
 			WindowBg = ThemeAlphaState.WindowBg,
 			SidebarCard = ThemeAlphaState.SidebarCard,
@@ -8381,16 +8792,20 @@ local function SerializeCurrentTheme()
 			MinBtnBg = ThemeAlphaState.MinBtnBg,
 			CloseBtnBg = ThemeAlphaState.CloseBtnBg,
 			AccentLine = ThemeAlphaState.AccentLine,
+			PopupBg = ThemeAlphaState.PopupBg,
 		},
 	}
 end
 
-local ThemePickerSetters: { [string]: (Color3, number?) -> () } = {}
+local ThemePickerSetters: { [string]: (Color3, number?, any?) -> () } = {}
 
 local function ApplyThemeData(themeTbl: any)
 	if type(themeTbl) ~= "table" then
 		return false
 	end
+	-- window background image (themes saved without one clear it)
+	local winImg = ImageKit.Normalize(themeTbl.WindowBgImage)
+	MainFrame:SetAttribute("WindowBgImage", winImg)
 	for k, _ in pairs(ThemeRaw) do
 		local dec = DeserializeColor3(themeTbl[k])
 		if dec then
@@ -8398,8 +8813,16 @@ local function ApplyThemeData(themeTbl: any)
 			local savedA = (type(themeTbl.Alphas) == "table" and tonumber(themeTbl.Alphas[k])) or 1
 			ThemeAlphaState[k] = math.clamp(savedA, 0, 1)
 			if type(ThemePickerSetters[k]) == "function" then
-				ThemePickerSetters[k](dec, ThemeAlphaState[k])
+				ThemePickerSetters[k](dec, ThemeAlphaState[k], k == "WindowBg" and winImg or nil)
 			end
+		end
+	end
+	-- themes saved before the pop-up had its own color do not have one: it goes back to the default
+	if DeserializeColor3(themeTbl.PopupBg) == nil then
+		(ThemeState :: any).PopupBg = DefaultPalette.PopupBg
+		ThemeAlphaState.PopupBg = 1
+		if type(ThemePickerSetters.PopupBg) == "function" then
+			ThemePickerSetters.PopupBg(DefaultPalette.PopupBg, 1)
 		end
 	end
 	BroadcastThemeUpdate()
@@ -8407,6 +8830,7 @@ local function ApplyThemeData(themeTbl: any)
 end
 
 local function ResetThemeToDefault()
+	MainFrame:SetAttribute("WindowBgImage", nil)
 	for k, defCol in pairs(DefaultPalette) do
 		(ThemeState :: any)[k] = defCol
 		ThemeAlphaState[k] = 1
@@ -9611,7 +10035,11 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		-- Optional gradient (2 to 4 colors, horizontal or vertical). Not available for theme colors.
 		-- CpConfig.Gradient = { Direction = "Horizontal" | "Vertical", Colors = { Color3, ... } }
 		-- (or Stops = { { Pos, Color, Alpha } }). The Callback gets it as the 4th argument.
-		local curGradient: any? = (not isThemePicker) and GradKit.Normalize(CpConfig.Gradient) or nil
+		-- Images (id of an image or decal) are only for the window background picker of the Themes tab (internal
+		-- option _AllowImage). The Callback gets the image as its 5th argument.
+		local isImagePicker = CpConfig._AllowImage == true
+		local curImage: string? = isImagePicker and ImageKit.Normalize(CpConfig.Image) or nil
+		local curGradient: any? = (not isThemePicker and not curImage) and GradKit.Normalize(CpConfig.Gradient) or nil
 		if curGradient then
 			curColor = curGradient.Stops[1].Color
 			curAlpha = curGradient.Stops[1].Alpha
@@ -9619,6 +10047,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			scriptDefaultAlpha = curAlpha
 		end
 		local scriptDefaultGradient: any? = curGradient
+		local scriptDefaultImage: string? = curImage
 
 		local holder = Instance.new("Frame")
 		holder.Size = UDim2.new(1, 0, 0, 38)
@@ -9669,14 +10098,14 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		local prevCorner = Instance.new("UICorner")
 		prevCorner.CornerRadius = UDim.new(0, 6)
 		prevCorner.Parent = preview
-		GradKit.ApplyToSwatch(preview, curGradient, curColor, curAlpha, 0.9)
+		ImageKit.Paint(preview, curGradient, curImage, curColor, curAlpha, 0.9)
 
 		BindTheme(function()
 			holder.BackgroundColor3 = ThemeState.CardBg
 			lbl.TextColor3 = ThemeState.TextColor
 		end)
 
-		local function ApplyColorValue(newCol: Color3?, newAlpha: number?, fireCb: boolean, newGradient: any?)
+		local function ApplyColorValue(newCol: Color3?, newAlpha: number?, fireCb: boolean, newGradient: any?, newImage: any?)
 			if typeof(newCol) == "Color3" then
 				curColor = newCol
 			end
@@ -9684,40 +10113,41 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				curAlpha = math.clamp(tonumber(newAlpha) or 1, 0, 1)
 			end
 			-- no gradient given = plain color. With a gradient, the plain color / alpha are the ones of its first stop
-			curGradient = (not isThemePicker) and GradKit.Normalize(newGradient) or nil
+			curImage = isImagePicker and ImageKit.Normalize(newImage) or nil
+			curGradient = (not isThemePicker and not curImage) and GradKit.Normalize(newGradient) or nil
 			if curGradient then
 				curColor = curGradient.Stops[1].Color
 				curAlpha = curGradient.Stops[1].Alpha
 			end
-			GradKit.ApplyToSwatch(preview, curGradient, curColor, curAlpha, 0.9)
+			ImageKit.Paint(preview, curGradient, curImage, curColor, curAlpha, 0.9)
 			if not isThemePicker then
 				holder.BackgroundTransparency = ComputeAlphaTransparency(cardTransp, curAlpha)
 			end
 			for i = #boundSearchSwatches, 1, -1 do
 				local sw = boundSearchSwatches[i]
 				if sw and sw.Parent then
-					GradKit.ApplyToSwatch(sw, curGradient, curColor, curAlpha, 0.9)
+					ImageKit.Paint(sw, curGradient, curImage, curColor, curAlpha, 0.9)
 				else
 					table.remove(boundSearchSwatches, i)
 				end
 			end
 			if fireCb then
-				Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient)
+				Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient, curImage)
 			end
 		end
 
-		local function OpenForThisPicker(extraSyncFn: ((Color3, number, any?) -> ())?)
+		local function OpenForThisPicker(extraSyncFn: ((Color3, number, any?, any?) -> ())?)
 			if IsBlockedByOverlay(topBtn) then
 				return
 			end
 			if OpenColorPickerModal then
-				OpenColorPickerModal(cpTitle, curColor, curAlpha, function(chosenCol: Color3, chosenAlpha: number, chosenGradient: any?)
-					ApplyColorValue(chosenCol, chosenAlpha, false, chosenGradient)
+				OpenColorPickerModal(cpTitle, curColor, curAlpha, function(chosenCol: Color3, chosenAlpha: number, chosenGradient: any?, chosenImage: any?)
+					ApplyColorValue(chosenCol, chosenAlpha, false, chosenGradient, chosenImage)
 					if extraSyncFn then
-						extraSyncFn(curColor, curAlpha, curGradient)
+						extraSyncFn(curColor, curAlpha, curGradient, curImage)
 					end
-					Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient)
-				end, scriptDefaultColor, scriptDefaultAlpha, curGradient, not isThemePicker, scriptDefaultGradient)
+					Callback(curColor, curAlpha, math.clamp(1 - curAlpha, 0, 1), curGradient, curImage)
+				end, scriptDefaultColor, scriptDefaultAlpha, curGradient, not isThemePicker, scriptDefaultGradient, curImage, scriptDefaultImage, isImagePicker)
 			end
 		end
 
@@ -9739,8 +10169,12 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				return curGradient
 			end,
 			-- Set(color, alpha, silent, gradient): without a gradient it becomes a plain color
-			Set = function(col: Color3?, alpha: number?, silent: boolean?, gradient: any?)
-				ApplyColorValue(col, alpha, not silent, gradient)
+			GetImage = function()
+				return curImage
+			end,
+			-- Set(color, alpha, silent, gradient, image): without gradient / image it becomes a plain color
+			Set = function(col: Color3?, alpha: number?, silent: boolean?, gradient: any?, image: any?)
+				ApplyColorValue(col, alpha, not silent, gradient, image)
 			end,
 		}
 		RegisterSaveable(cpCtrl, CpConfig)
@@ -9758,6 +10192,9 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				end,
 				GetGradient = function()
 					return curGradient
+				end,
+				GetImage = function()
+					return curImage
 				end,
 				BindSwatch = function(swBtn: TextButton)
 					boundSearchSwatches[#boundSearchSwatches + 1] = swBtn
@@ -11382,6 +11819,7 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 				{ Key = "SidebarCard", LabelKey = "ThemeSidebarCard" },
 				{ Key = "ContentBg", LabelKey = "ThemeContentBg" },
 				{ Key = "CardBg", LabelKey = "ThemeCardBg" },
+				{ Key = "PopupBg", LabelKey = "ThemePopupBg" },
 				{ Key = "TextColor", LabelKey = "ThemeTextColor" },
 				{ Key = "MutedText", LabelKey = "ThemeMutedText" },
 				{ Key = "IconColor", LabelKey = "ThemeIconColor" },
@@ -11398,14 +11836,18 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 					Default = (ThemeRaw :: any)[tKey],
 					Alpha = ThemeAlphaState[tKey] or 1,
 					_IsThemePicker = true,
-					Callback = function(chosenCol: Color3, chosenAlpha: number)
+					_AllowImage = tKey == "WindowBg", -- only the window background can use an image
+					Callback = function(chosenCol: Color3, chosenAlpha: number, _transp: any, _grad: any, chosenImage: any)
 						(ThemeState :: any)[tKey] = chosenCol
 						ThemeAlphaState[tKey] = math.clamp(chosenAlpha or 1, 0, 1)
+						if tKey == "WindowBg" then
+							MainFrame:SetAttribute("WindowBgImage", chosenImage)
+						end
 						BroadcastThemeUpdate()
 					end,
 				})
-				ThemePickerSetters[tKey] = function(col: Color3, alphaVal: number?)
-					pickerCtrl.Set(col, alphaVal, true)
+				ThemePickerSetters[tKey] = function(col: Color3, alphaVal: number?, imageVal: any?)
+					pickerCtrl.Set(col, alphaVal, true, nil, imageVal)
 				end
 			end
 		end
