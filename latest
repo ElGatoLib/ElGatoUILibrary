@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.88
+-- ELGATO UI LIBRARY - V4.89
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -8567,93 +8567,166 @@ function WindowFunctions:Notify(NotifConfig: any)
 	task.delay(duration, DismissNotif)
 end
 
--- TAGS: no interactive cursor or effect when CopyEnabled is false
-function WindowFunctions:CreateTag(TagConfig: any)
+-- ==========================================
+-- TAGS: Window:Tag({ Title = "v1.6.6", Icon = "github", Color = Color3.fromRGB(48, 255, 106), Radius = 13 })
+--   Title  : text of the tag
+--   Icon   : optional icon name ("github", "star"...) or rbxassetid://
+--   Color  : plain RGB, Color3.fromRGB(r, g, b). The color belongs to the tag only: the theme and the
+--            colorpickers never change it. Text and icon switch between dark / light on their own for contrast.
+--   Radius : 0 to 13 (13 = fully rounded pill)
+--   Copy   : true = clicking the tag copies its title (CopyEnabled also works)
+-- Returns { Instance, SetTitle, SetIcon, SetColor, GetColor, SetRadius, Destroy }
+-- Window:CreateTag keeps working (Text is the same as Title).
+-- ==========================================
+function WindowFunctions:Tag(TagConfig: any)
 	TagConfig = typeof(TagConfig) == "table" and TagConfig or {}
-	local tagText = tostring(TagConfig.Text or "TAG")
-	local copyEnabled = TagConfig.CopyEnabled == true
-	local customColor: Color3? = typeof(TagConfig.Color) == "Color3" and TagConfig.Color or nil
-	local tagW = math.max(38, #tagText * 7 + 16)
+	local tagTitle = tostring(TagConfig.Title or TagConfig.Text or "TAG")
+	local tagIcon: any = TagConfig.Icon
+	local curColor: Color3 = typeof(TagConfig.Color) == "Color3" and TagConfig.Color or Color3.fromRGB(58, 58, 66)
+	local radius = math.clamp(tonumber(TagConfig.Radius) or 13, 0, 13)
+	local copyEnabled = TagConfig.Copy == true or TagConfig.CopyEnabled == true
+
+	-- Only a clickable tag is a button (a static tag has no hover, cursor or glow)
+	local tag: any = Instance.new(copyEnabled and "TextButton" or "Frame")
+	tag.Name = "TitleTag"
+	tag.AutomaticSize = Enum.AutomaticSize.X
+	tag.Size = UDim2.new(0, 0, 0, 26)
+	tag.BackgroundColor3 = curColor
+	tag.BorderSizePixel = 0
+	tag.ZIndex = 12
+	if copyEnabled then
+		tag.Text = ""
+		tag.AutoButtonColor = false
+		tag.Active = true
+	else
+		tag.Active = false
+		tag.Selectable = false
+	end
+	tag.Parent = TagsHolder
+
+	local tagCorner = Instance.new("UICorner")
+	tagCorner.CornerRadius = UDim.new(0, radius)
+	tagCorner.Parent = tag
+
+	-- The layout lives in its own container so the hover glow (a child of the tag) is not laid out with the content
+	local content = Instance.new("Frame")
+	content.Name = "TagContent"
+	content.AutomaticSize = Enum.AutomaticSize.X
+	content.Size = UDim2.new(0, 0, 1, 0)
+	content.BackgroundTransparency = 1
+	content.BorderSizePixel = 0
+	content.Active = false
+	content.ZIndex = 13
+	content.Parent = tag
+
+	local contentPad = Instance.new("UIPadding")
+	contentPad.PaddingLeft = UDim.new(0, 10)
+	contentPad.PaddingRight = UDim.new(0, 10)
+	contentPad.Parent = content
+
+	local contentList = Instance.new("UIListLayout")
+	contentList.FillDirection = Enum.FillDirection.Horizontal
+	contentList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	contentList.VerticalAlignment = Enum.VerticalAlignment.Center
+	contentList.Padding = UDim.new(0, 5)
+	contentList.SortOrder = Enum.SortOrder.LayoutOrder
+	contentList.Parent = content
+
+	local iconImg = Instance.new("ImageLabel")
+	iconImg.Name = "TagIcon"
+	iconImg.Size = UDim2.new(0, 13, 0, 13)
+	iconImg.BackgroundTransparency = 1
+	iconImg.LayoutOrder = 1
+	iconImg.Active = false
+	iconImg.ZIndex = 14
+	iconImg.Parent = content
+
+	local titleLbl = Instance.new("TextLabel")
+	titleLbl.Name = "TagTitle"
+	titleLbl.AutomaticSize = Enum.AutomaticSize.X
+	titleLbl.Size = UDim2.new(0, 0, 1, 0)
+	titleLbl.BackgroundTransparency = 1
+	titleLbl.Text = tagTitle
+	titleLbl.Font = Enum.Font.GothamBold
+	titleLbl.TextSize = 11
+	titleLbl.TextWrapped = false
+	titleLbl.LayoutOrder = 2
+	titleLbl.Active = false
+	titleLbl.Selectable = false
+	titleLbl.ZIndex = 14
+	titleLbl.Parent = content
+
+	-- Text and icon: dark on bright colors, light on dark colors
+	local function Paint()
+		tag.BackgroundColor3 = curColor
+		local lum = 0.299 * curColor.R + 0.587 * curColor.G + 0.114 * curColor.B
+		local fg = lum > 0.6 and Color3.fromRGB(22, 22, 26) or Color3.fromRGB(246, 246, 250)
+		titleLbl.TextColor3 = fg
+		iconImg.ImageColor3 = fg
+		for _, part in ipairs(iconImg:GetChildren()) do
+			if part:IsA("ImageLabel") then
+				part.ImageColor3 = fg
+			end
+		end
+	end
+
+	local function ApplyIcon()
+		local hasIcon = type(tagIcon) == "string" and tagIcon ~= ""
+		iconImg.Visible = hasIcon
+		if hasIcon then
+			ApplyIconToImageLabel(iconImg, tagIcon, "lucide")
+		end
+	end
+
+	Paint()
+	ApplyIcon()
+	Paint() -- again so multi-part icons get the right color
 
 	if copyEnabled then
-		local tagBtn = Instance.new("TextButton")
-		tagBtn.Name = "TitleTag"
-		tagBtn.Size = UDim2.new(0, tagW, 0, 22)
-		tagBtn.BackgroundColor3 = customColor or ThemeState.SidebarCard
-		tagBtn.BackgroundTransparency = cardTransp
-		tagBtn.Text = tagText
-		tagBtn.TextColor3 = ThemeState.TextColor
-		tagBtn.Font = Enum.Font.GothamBold
-		tagBtn.TextSize = 10
-		tagBtn.AutoButtonColor = false
-		tagBtn.Active = true
-		tagBtn.ZIndex = 12
-		tagBtn.Parent = TagsHolder
-
-		local tagCorner = Instance.new("UICorner")
-		tagCorner.CornerRadius = UDim.new(1, 0)
-		tagCorner.Parent = tagBtn
-
-		BindTheme(function()
-			if not customColor then
-				tagBtn.BackgroundColor3 = ThemeState.SidebarCard
-			end
-			tagBtn.TextColor3 = ThemeState.TextColor
-		end)
-
-		ApplyHoverBrighten(tagBtn, tagBtn, function()
-			return customColor or ThemeState.SidebarCard
+		ApplyHoverBrighten(tag, tag, function()
+			return curColor
 		end, 0.16, 0.15)
 
-		tagBtn.MouseButton1Click:Connect(function()
-			CopyToClipboardSafe(tagText)
+		tag.MouseButton1Click:Connect(function()
+			CopyToClipboardSafe(tagTitle)
 			WindowFunctions:Notify({
 				Title = Tr("TagCopied"),
-				Content = Tr("TagCopiedDesc", tagText),
+				Content = Tr("TagCopiedDesc", tagTitle),
 				Duration = 2,
 			})
 		end)
-
-		return tagBtn
-	else
-		local tagFrame = Instance.new("Frame")
-		tagFrame.Name = "TitleTagStatic"
-		tagFrame.Size = UDim2.new(0, tagW, 0, 22)
-		tagFrame.BackgroundColor3 = customColor or ThemeState.SidebarCard
-		tagFrame.BackgroundTransparency = cardTransp
-		tagFrame.BorderSizePixel = 0
-		tagFrame.Active = false
-		tagFrame.Selectable = false
-		tagFrame.ZIndex = 12
-		tagFrame.Parent = TagsHolder
-
-		local tagCorner = Instance.new("UICorner")
-		tagCorner.CornerRadius = UDim.new(1, 0)
-		tagCorner.Parent = tagFrame
-
-		local tagLbl = Instance.new("TextLabel")
-		tagLbl.Size = UDim2.new(1, 0, 1, 0)
-		tagLbl.BackgroundTransparency = 1
-		tagLbl.Text = tagText
-		tagLbl.TextColor3 = ThemeState.TextColor
-		tagLbl.Font = Enum.Font.GothamBold
-		tagLbl.TextSize = 10
-		tagLbl.Active = false
-		tagLbl.Selectable = false
-		tagLbl.ZIndex = 13
-		tagLbl.Parent = tagFrame
-
-		BindTheme(function()
-			if not customColor then
-				tagFrame.BackgroundColor3 = ThemeState.SidebarCard
-			end
-			tagLbl.TextColor3 = ThemeState.TextColor
-		end)
-
-		return tagFrame
 	end
-end
 
+	return {
+		Instance = tag,
+		SetTitle = function(text: any)
+			tagTitle = tostring(text or "")
+			titleLbl.Text = tagTitle
+		end,
+		SetIcon = function(icon: any)
+			tagIcon = icon
+			ApplyIcon()
+			Paint()
+		end,
+		SetColor = function(color: Color3)
+			if typeof(color) == "Color3" then
+				curColor = color
+				Paint()
+			end
+		end,
+		GetColor = function()
+			return curColor
+		end,
+		SetRadius = function(r: any)
+			radius = math.clamp(tonumber(r) or radius, 0, 13)
+			tagCorner.CornerRadius = UDim.new(0, radius)
+		end,
+		Destroy = function()
+			tag:Destroy()
+		end,
+	}
+end
+WindowFunctions.CreateTag = WindowFunctions.Tag
 function WindowFunctions:CreateDivider()
 	local divLine = Instance.new("Frame")
 	divLine.Name = "WindowDivider"
