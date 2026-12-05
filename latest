@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.84
+-- ELGATO UI LIBRARY - V4.88
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -3181,100 +3181,108 @@ local isHidden = false
 -- Position the SoftDrag moves the window to (used by dragging, recentering and the animations)
 local softTargetPos: UDim2 = centeredPos
 
--- ==========================================
--- WINDOW SHOW / HIDE
--- Show: rises 16 px, grows from 0.94 to 1 and becomes opaque (Quint Out, very soft stop).
--- Hide: drops 10 px, shrinks to 0.95 and fades out quickly (Quad In).
--- The SoftDrag does the movement (softTargetPos): two systems never move the position at once.
--- If an animation is interrupted by the other, it continues from where it was (no jumps).
--- ==========================================
-local OPEN_INFO = TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
-local HIDE_INFO = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-local OPEN_SLIDE_PX = 16
-local HIDE_SLIDE_PX = 10
-local visibilityTweens: { Tween } = {}
-local hideRestPos: UDim2? = nil -- where the window "lives" while it drops on hiding
+-- Logical position of the window (without the visual offset of the show/hide animation).
+-- The SoftDrag moves it toward softTargetPos; MainFrame.Position = softCurPos + visual offset.
+local softCurPos: UDim2 = startAnimPos
 
-local function OffsetY(pos: UDim2, dy: number): UDim2
-	return UDim2.new(pos.X.Scale, pos.X.Offset, pos.Y.Scale, pos.Y.Offset + dy)
+-- Position animation with a real easing curve (fullscreen, recenter): position and size move in sync.
+-- If something else changes softTargetPos meanwhile (e.g. a drag), the animation is dropped.
+local posAnim: { From: UDim2, To: UDim2, Start: number, Info: TweenInfo }? = nil
+local function AnimateWindowPosition(target: UDim2, info: TweenInfo)
+	posAnim = { From = softCurPos, To = target, Start = os.clock(), Info = info }
+	softTargetPos = target
 end
 
-local function PlayVisibilityTweens(list: { Tween })
-	for _, tw in ipairs(visibilityTweens) do
-		tw:Cancel()
+local function LerpUDim2(a: UDim2, b: UDim2, t: number): UDim2
+	return UDim2.new(
+		a.X.Scale + (b.X.Scale - a.X.Scale) * t,
+		a.X.Offset + (b.X.Offset - a.X.Offset) * t,
+		a.Y.Scale + (b.Y.Scale - a.Y.Scale) * t,
+		a.Y.Offset + (b.Y.Offset - a.Y.Offset) * t
+	)
+end
+
+-- ==========================================
+-- WINDOW SHOW / HIDE
+-- One single progress value (0 = hidden, 1 = shown) drives everything in the same frame:
+-- opacity, scale FROM THE CENTER (the UIScale alone would grow from the top-left corner) and a small rise.
+-- Show: 0.34 s Quint Out (fast start, very soft landing). Hide: 0.18 s Quad Out (quick and clean).
+-- If one is interrupted by the other, it continues from the current value (no jumps).
+-- ==========================================
+local SHOW_INFO = TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local HIDE_INFO = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local VIS_MIN_SCALE = 0.92
+local VIS_RISE_PX = 10
+
+local visP = 0 -- current progress (0 hidden .. 1 shown)
+local visFrom, visTo, visStart = 0, 0, 0
+local visInfo: TweenInfo? = nil
+local visOnDone: (() -> ())? = nil
+local visOffX, visOffY = 0, 0 -- visual offset added to the position (center scaling + rise)
+
+local function ApplyVisibilityVisual()
+	local scale = VIS_MIN_SCALE + (1 - VIS_MIN_SCALE) * visP
+	-- opacity reaches 100% a bit before the scale finishes: it looks crisper
+	local opacity = math.clamp(visP * 1.25, 0, 1)
+	MainScale.Scale = scale
+	MainFrame.GroupTransparency = 1 - (1 - rawTransparency) * opacity
+	-- real (unscaled) size of the window, to keep the scaling centered
+	local abs = MainFrame.AbsoluteSize
+	local w = abs.X / math.max(scale, 0.01)
+	local h = abs.Y / math.max(scale, 0.01)
+	visOffX = w * (1 - scale) * 0.5
+	visOffY = h * (1 - scale) * 0.5 + (1 - visP) * VIS_RISE_PX
+	if createdBlurEffect then
+		createdBlurEffect.Size = 8 * opacity
 	end
-	visibilityTweens = list
-	for _, tw in ipairs(list) do
-		tw:Play()
+end
+
+-- Called every frame by the SoftDrag loop (before it places the window)
+local function StepVisibility()
+	if not visInfo then
+		return
 	end
+	local info = visInfo :: TweenInfo
+	local t = math.clamp((os.clock() - visStart) / info.Time, 0, 1)
+	visP = visFrom + (visTo - visFrom) * TweenService:GetValue(t, info.EasingStyle, info.EasingDirection)
+	ApplyVisibilityVisual()
+	if t >= 1 then
+		visInfo = nil
+		local done = visOnDone
+		visOnDone = nil
+		if done then
+			done()
+		end
+	end
+end
+
+local function StartVisibility(target: number, info: TweenInfo, onDone: (() -> ())?)
+	visFrom = visP
+	visTo = target
+	visStart = os.clock()
+	visInfo = info
+	visOnDone = onDone
 end
 
 local function PlayWindowOpenAnimation()
 	visibilityAnimToken += 1
-	local myToken = visibilityAnimToken
-
-	-- If it was hiding, it returns to its real place
-	if hideRestPos then
-		softTargetPos = hideRestPos
-		hideRestPos = nil
-	end
-
 	if not MainFrame.Visible then
-		-- starts a bit lower, smaller and transparent
-		MainFrame.Position = OffsetY(softTargetPos, OPEN_SLIDE_PX)
-		MainFrame.GroupTransparency = 1
-		MainScale.Scale = 0.94
+		visP = 0
+		ApplyVisibilityVisual()
 		MainFrame.Visible = true
 	end
-
-	local list = {
-		TweenService:Create(MainFrame, OPEN_INFO, { GroupTransparency = rawTransparency }),
-		TweenService:Create(MainScale, OPEN_INFO, { Scale = 1 }),
-	}
-	if createdBlurEffect then
-		list[#list + 1] = TweenService:Create(createdBlurEffect, OPEN_INFO, { Size = 8 })
-	end
-	PlayVisibilityTweens(list)
-
-	task.delay(OPEN_INFO.Time + 0.02, function()
-		if myToken == visibilityAnimToken and not isHidden then
-			MainFrame.GroupTransparency = rawTransparency
-			MainScale.Scale = 1
-		end
-	end)
+	StartVisibility(1, SHOW_INFO, nil)
 end
 
 local function PlayWindowHideAnimation()
 	visibilityAnimToken += 1
 	local myToken = visibilityAnimToken
-
 	if not MainFrame.Visible then
 		return
 	end
-
-	hideRestPos = hideRestPos or softTargetPos
-	softTargetPos = OffsetY(hideRestPos :: UDim2, HIDE_SLIDE_PX)
-
-	local fade = TweenService:Create(MainFrame, HIDE_INFO, { GroupTransparency = 1 })
-	local list = {
-		fade,
-		TweenService:Create(MainScale, HIDE_INFO, { Scale = 0.95 }),
-	}
-	if createdBlurEffect then
-		list[#list + 1] = TweenService:Create(createdBlurEffect, HIDE_INFO, { Size = 0 })
-	end
-	PlayVisibilityTweens(list)
-
-	fade.Completed:Connect(function(state)
-		if state ~= Enum.PlaybackState.Completed or myToken ~= visibilityAnimToken or not isHidden then
-			return
-		end
-		MainFrame.Visible = false
-		-- leaves the window at its real place for the next time it appears
-		if hideRestPos then
-			softTargetPos = hideRestPos
-			MainFrame.Position = hideRestPos
-			hideRestPos = nil
+	StartVisibility(0, HIDE_INFO, function()
+		if myToken == visibilityAnimToken and isHidden then
+			MainFrame.Visible = false
 		end
 	end)
 end
@@ -6534,8 +6542,9 @@ local function BindSoftDragSurface(surface: GuiObject)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			draggingState.value = true
 			dragStart = input.Position
-			startPos = MainFrame.Position
-			softTargetPos = MainFrame.Position
+			startPos = softCurPos
+			softTargetPos = softCurPos
+			posAnim = nil
 
 			input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then
@@ -6571,13 +6580,30 @@ TrackConn(RunService.RenderStepped:Connect(function(dt)
 	if not MainFrame or not MainFrame.Parent then
 		return
 	end
-	local alpha = math.clamp(1 - math.exp(-softSpeed * dt), 0, 1)
-	local cur = MainFrame.Position
-	local nextScaleX = cur.X.Scale + (softTargetPos.X.Scale - cur.X.Scale) * alpha
-	local nextOffsetX = cur.X.Offset + (softTargetPos.X.Offset - cur.X.Offset) * alpha
-	local nextScaleY = cur.Y.Scale + (softTargetPos.Y.Scale - cur.Y.Scale) * alpha
-	local nextOffsetY = cur.Y.Offset + (softTargetPos.Y.Offset - cur.Y.Offset) * alpha
-	MainFrame.Position = UDim2.new(nextScaleX, nextOffsetX, nextScaleY, nextOffsetY)
+	StepVisibility()
+
+	local anim = posAnim
+	if anim and softTargetPos ~= anim.To then
+		-- the target changed (drag, resize...): the eased animation gives way to the SoftDrag
+		posAnim = nil
+		anim = nil
+	end
+	if anim then
+		local t = math.clamp((os.clock() - anim.Start) / anim.Info.Time, 0, 1)
+		softCurPos = LerpUDim2(anim.From, anim.To, TweenService:GetValue(t, anim.Info.EasingStyle, anim.Info.EasingDirection))
+		if t >= 1 then
+			posAnim = nil
+		end
+	else
+		local alpha = math.clamp(1 - math.exp(-softSpeed * dt), 0, 1)
+		softCurPos = LerpUDim2(softCurPos, softTargetPos, alpha)
+	end
+	MainFrame.Position = UDim2.new(
+		softCurPos.X.Scale,
+		softCurPos.X.Offset + visOffX,
+		softCurPos.Y.Scale,
+		softCurPos.Y.Offset + visOffY
+	)
 end))
 
 local showUserCard = type(UserConfig) == "table" and UserConfig.Enabled == true
@@ -7017,11 +7043,9 @@ end)
 
 AcceptCloseBtn.MouseButton1Click:Connect(function()
 	HideConfirmModal(function()
-		local closeTween = TweenService:Create(MainFrame, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-			GroupTransparency = 1,
-		})
-		closeTween:Play()
-		closeTween.Completed:Connect(function()
+		-- same animation as hiding (shrinks to the center + fade), then the UI is destroyed
+		visibilityAnimToken += 1
+		StartVisibility(0, HIDE_INFO, function()
 			DestroyInstanceCleanly()
 		end)
 	end)
@@ -7457,7 +7481,7 @@ local function RecenterWindowSmooth()
 	end
 	SyncSplitBarsAndBottomLine(w, true)
 	-- only the SoftDrag moves the position (a Tween used to fight it and cause jitter)
-	softTargetPos = targetCenterPos
+	AnimateWindowPosition(targetCenterPos, TweenInfo.new(0.4, Enum.EasingStyle.Quint, Enum.EasingDirection.Out))
 end
 
 BottomEmergencyLineBtn.MouseEnter:Connect(function()
@@ -7574,9 +7598,11 @@ if IsResizable then
 	local GRIP_IN = 26 -- how far the clickable area extends into the window
 	local GRIP_SIZE = 46
 	local CURVE_PAD = CURVE_STUB + 4 -- extra room inside the CanvasGroup so the straight segments are not clipped
-	local CURVE_COLOR = Color3.fromRGB(196, 198, 206)
-	local CURVE_BASE_TRANSP = 0.4
-	local CURVE_HOVER_TRANSP = 0.08
+	-- Same look as the other window handles (bottom bar): transparent gray that turns lighter on hover
+	local CURVE_COLOR = BottomBarBaseColor
+	local CURVE_HOVER_COLOR = BottomBarHoverColor
+	local CURVE_BASE_TRANSP = 0.25
+	local CURVE_HOVER_TRANSP = 0.05
 
 	local ResizeGrip = Instance.new("TextButton")
 	ResizeGrip.Name = "ResizeGrip"
@@ -7661,6 +7687,7 @@ if IsResizable then
 	ArcStroke.Thickness = CURVE_T
 	ArcStroke.Parent = ArcCircle
 
+	local CurveStubs: { Frame } = {}
 	local function MakeStub(x: number, y: number, w: number, h: number)
 		local f = Instance.new("Frame")
 		f.Position = UDim2.new(0, x, 0, y)
@@ -7672,6 +7699,7 @@ if IsResizable then
 		local c = Instance.new("UICorner")
 		c.CornerRadius = UDim.new(1, 0)
 		c.Parent = f
+		CurveStubs[#CurveStubs + 1] = f
 		return f
 	end
 	-- vertical segment (upward) and horizontal segment (leftward), with round tips
@@ -7680,6 +7708,19 @@ if IsResizable then
 
 	local gripHover = false
 	local curveTransp = CURVE_BASE_TRANSP
+	local curveHoverAmt = 0 -- 0 = rest, 1 = hover (animated like the other clickable things)
+	local lastCurveColor: Color3? = nil
+
+	local function PaintCurve(col: Color3)
+		if lastCurveColor == col then
+			return
+		end
+		lastCurveColor = col
+		ArcStroke.Color = col
+		for _, stub in ipairs(CurveStubs) do
+			stub.BackgroundColor3 = col
+		end
+	end
 
 	ResizeGrip.MouseEnter:Connect(function()
 		gripHover = true
@@ -7702,8 +7743,15 @@ if IsResizable then
 		end
 		SyncCurveHost()
 
-		local target = (gripHover or resizingState.value) and CURVE_HOVER_TRANSP or CURVE_BASE_TRANSP
-		curveTransp += (target - curveTransp) * math.clamp(1 - math.exp(-16 * dt), 0, 1)
+		-- hover: lighter gray + less transparent (~0.16 s, same feel as the bottom bar and the buttons)
+		local hoverTarget = (gripHover or resizingState.value) and 1 or 0
+		local k = math.clamp(1 - math.exp(-18 * dt), 0, 1)
+		curveHoverAmt += (hoverTarget - curveHoverAmt) * k
+		if math.abs(hoverTarget - curveHoverAmt) < 0.002 then
+			curveHoverAmt = hoverTarget
+		end
+		curveTransp = CURVE_BASE_TRANSP + (CURVE_HOVER_TRANSP - CURVE_BASE_TRANSP) * curveHoverAmt
+		PaintCurve(CURVE_COLOR:Lerp(CURVE_HOVER_COLOR, curveHoverAmt))
 		-- follows the window's show/hide fade
 		CurveGroup.GroupTransparency = 1 - (1 - curveTransp) * (1 - math.clamp(MainFrame.GroupTransparency, 0, 1))
 	end))
@@ -7993,7 +8041,8 @@ do
 		end
 	end)
 
-	local FS_INFO = TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+	-- Fast and in sync: size, position and corners use the same curve and duration
+	local FS_INFO = TweenInfo.new(0.26, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 	local savedSize: UDim2? = nil
 	local savedPos: UDim2? = nil
 
@@ -8018,10 +8067,17 @@ do
 		local w = math.floor(scr.X)
 		local h = math.floor(scr.Y)
 		expandedSize = UDim2.new(0, w, 0, h)
-		softTargetPos = UDim2.new(0, 0, 0, 0)
-		TweenService:Create(MainFrame, FS_INFO, {
-			Size = isMinimized and UDim2.new(0, w, 0, 52) or expandedSize,
-		}):Play()
+		local goalSize = isMinimized and UDim2.new(0, w, 0, 52) or expandedSize
+		if animate then
+			AnimateWindowPosition(UDim2.new(0, 0, 0, 0), FS_INFO)
+			TweenService:Create(MainFrame, FS_INFO, { Size = goalSize }):Play()
+		else
+			-- screen resized while fullscreen: follow it instantly
+			posAnim = nil
+			softTargetPos = UDim2.new(0, 0, 0, 0)
+			softCurPos = softTargetPos
+			MainFrame.Size = goalSize
+		end
 		SyncSplitBarsAndBottomLine(w, animate)
 	end
 
@@ -8046,7 +8102,7 @@ do
 			resizingState.fullscreen = false
 			local backSize: UDim2 = savedSize or finalSize
 			expandedSize = backSize
-			softTargetPos = savedPos or centeredPos
+			AnimateWindowPosition(savedPos or centeredPos, FS_INFO)
 			TweenService:Create(MainFrame, FS_INFO, { Size = backSize }):Play()
 			SyncSplitBarsAndBottomLine(backSize.X.Offset, true)
 			BottomEmergencyLineBtn.Visible = true
@@ -10791,6 +10847,9 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			local optStr = tostring(opt)
 			if IsMulti then
 				SelectedMultiMap[optStr] = not SelectedMultiMap[optStr]
+			elseif SelectedSingle ~= nil and tostring(SelectedSingle) == optStr then
+				-- clicking the option that is already selected deselects it (Callback receives nil)
+				SelectedSingle = nil
 			else
 				SelectedSingle = opt
 			end
@@ -10807,7 +10866,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			end
 
 			if notifyUser and not IsSystemDropdown then
-				local summary = IsMulti and FormatSelectedHeader() or tostring(SelectedSingle)
+				local summary = FormatSelectedHeader() -- shows the placeholder when nothing is selected
 				WindowFunctions:Notify({
 					Title = DropTitle,
 					Content = Tr("SelectedPrefix") .. summary,
@@ -11716,7 +11775,8 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 				EmptyText = Tr("NoConfigsSaved"),
 				_IsSystemDropdown = true,
 				Callback = function(chosen)
-					selectedConfigName = SanitizeFileName(chosen, DefaultConfigName)
+					-- nil = the option was deselected
+					selectedConfigName = (chosen ~= nil) and SanitizeFileName(chosen, DefaultConfigName) or nil
 				end,
 			})
 
@@ -11886,7 +11946,8 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 				EmptyText = Tr("NoThemesSaved"),
 				_IsSystemDropdown = true,
 				Callback = function(chosen)
-					selectedThemeName = SanitizeFileName(chosen, "elgato theme")
+					-- nil = the option was deselected
+					selectedThemeName = (chosen ~= nil) and SanitizeFileName(chosen, "elgato theme") or nil
 				end,
 			})
 
