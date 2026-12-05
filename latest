@@ -10643,18 +10643,103 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		TitleLbl.ZIndex = 9
 		TitleLbl.Parent = HeaderBtn
 
+		-- Selected value inside a "chip" with a border: accent color when something is selected,
+		-- brighter while the dropdown is open, muted when nothing is selected. The chevron turns when opening.
+		local ValueChip = Instance.new("Frame")
+		ValueChip.Name = "ValueChip"
+		ValueChip.AnchorPoint = Vector2.new(1, 0.5)
+		ValueChip.Position = UDim2.new(1, -8, 0.5, 0)
+		ValueChip.Size = UDim2.fromOffset(80, 24)
+		ValueChip.BackgroundColor3 = ThemeState.SubCardBg
+		ValueChip.BackgroundTransparency = math.clamp(cardTransp + 0.05, 0.05, 0.8)
+		ValueChip.BorderSizePixel = 0
+		ValueChip.ZIndex = 9
+		ValueChip.Parent = HeaderBtn
+
+		local chipCorner = Instance.new("UICorner")
+		chipCorner.CornerRadius = UDim.new(0, 8)
+		chipCorner.Parent = ValueChip
+
+		local chipStroke = Instance.new("UIStroke")
+		chipStroke.Color = ThemeState.AccentLine
+		chipStroke.Thickness = 1.2
+		chipStroke.Transparency = 0.35
+		chipStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		chipStroke.Parent = ValueChip
+
 		local ValueLbl = Instance.new("TextLabel")
-		ValueLbl.Size = UDim2.new(0.48, -12, 1, 0)
-		ValueLbl.Position = UDim2.new(0.50, 0, 0, 0)
+		ValueLbl.Size = UDim2.new(1, -34, 1, 0)
+		ValueLbl.Position = UDim2.new(0, 10, 0, 0)
 		ValueLbl.BackgroundTransparency = 1
-		ValueLbl.Text = FormatSelectedHeader() .. "  v"
+		ValueLbl.Text = FormatSelectedHeader()
 		ValueLbl.TextColor3 = ThemeState.MutedText
 		ValueLbl.Font = Enum.Font.GothamMedium
 		ValueLbl.TextSize = 11
-		ValueLbl.TextXAlignment = Enum.TextXAlignment.Right
+		ValueLbl.TextXAlignment = Enum.TextXAlignment.Left
 		ValueLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		ValueLbl.ZIndex = 9
-		ValueLbl.Parent = HeaderBtn
+		ValueLbl.ZIndex = 10
+		ValueLbl.Parent = ValueChip
+
+		local ChipChevron = Instance.new("ImageLabel")
+		ChipChevron.Name = "Chevron"
+		ChipChevron.AnchorPoint = Vector2.new(0.5, 0.5)
+		ChipChevron.Position = UDim2.new(1, -14, 0.5, 0)
+		ChipChevron.Size = UDim2.fromOffset(14, 14)
+		ChipChevron.BackgroundTransparency = 1
+		ChipChevron.ImageColor3 = ThemeState.MutedText
+		ChipChevron.ZIndex = 10
+		ChipChevron.Parent = ValueChip
+		ApplyIconToImageLabel(ChipChevron, "chevron-down", "lucide")
+
+		local CHIP_INFO = TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+
+		local function HasSelection(): boolean
+			if IsMulti then
+				return #GetMultiSelectedList() > 0
+			end
+			return SelectedSingle ~= nil
+		end
+
+		-- Updates the chip: text, width (fits the text, max half of the header), border and chevron
+		local function RefreshHeaderValue(animate: boolean?)
+			local text = FormatSelectedHeader()
+			local has = HasSelection()
+			ValueLbl.Text = text
+			ValueLbl.TextColor3 = has and ThemeState.TextColor or ThemeState.MutedText
+
+			local sc = math.max(MainScale.Scale, 0.01)
+			local headerW = HeaderBtn.AbsoluteSize.X / sc
+			if headerW < 40 then
+				headerW = 360
+			end
+			local maxW = math.max(72, headerW * 0.5 - 8)
+			local textW = TextService:GetTextSize(text, 11, Enum.Font.GothamMedium, Vector2.new(1000, 24)).X
+			local chipW = math.clamp(math.ceil(textW) + 40, 64, maxW)
+
+			local strokeCol = has and ThemeState.AccentLine or ThemeState.MutedText
+			local strokeT = isOpen and 0 or (has and 0.35 or 0.7)
+			local chevCol = (isOpen or has) and ThemeState.AccentLine or ThemeState.MutedText
+			local rot = isOpen and 180 or 0
+			local titleSize = UDim2.new(1, -(chipW + 30), 1, 0)
+
+			if animate then
+				TweenService:Create(ValueChip, CHIP_INFO, { Size = UDim2.fromOffset(chipW, 24) }):Play()
+				TweenService:Create(chipStroke, CHIP_INFO, { Color = strokeCol, Transparency = strokeT }):Play()
+				TweenService:Create(ChipChevron, CHIP_INFO, { Rotation = rot, ImageColor3 = chevCol }):Play()
+				TweenService:Create(TitleLbl, CHIP_INFO, { Size = titleSize }):Play()
+			else
+				ValueChip.Size = UDim2.fromOffset(chipW, 24)
+				chipStroke.Color = strokeCol
+				chipStroke.Transparency = strokeT
+				ChipChevron.Rotation = rot
+				ChipChevron.ImageColor3 = chevCol
+				TitleLbl.Size = titleSize
+			end
+		end
+		RefreshHeaderValue(false)
+		HeaderBtn:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			RefreshHeaderValue(false)
+		end)
 
 		local OptionsHolder = Instance.new("Frame")
 		OptionsHolder.Size = UDim2.new(1, -16, 0, math.max(0, #Options * (optionH + 4)))
@@ -10693,7 +10778,8 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		BindTheme(function()
 			Wrapper.BackgroundColor3 = ThemeState.CardBg
 			TitleLbl.TextColor3 = ThemeState.TextColor
-			ValueLbl.TextColor3 = ThemeState.MutedText
+			ValueChip.BackgroundColor3 = ThemeState.SubCardBg
+			RefreshHeaderValue(false)
 			local emptyLbl = OptionsHolder:FindFirstChild("EmptyLabel")
 			if emptyLbl and emptyLbl:IsA("TextLabel") then
 				emptyLbl.TextColor3 = ThemeState.MutedText
@@ -10709,7 +10795,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				SelectedSingle = opt
 			end
 
-			ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+			RefreshHeaderValue(true)
 			RefreshOptionHighlights()
 
 			if fireCb then
@@ -10745,7 +10831,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				elseif not IsMulti then
 					SelectedSingle = newDefault
 				end
-				ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+				RefreshHeaderValue(true)
 			end
 
 			for _, child in ipairs(OptionsHolder:GetChildren()) do
@@ -10768,7 +10854,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 				-- Nothing can be selected while the list is empty
 				SelectedSingle = nil
 				table.clear(SelectedMultiMap)
-				ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+				RefreshHeaderValue(true)
 
 				local emptyLbl = Instance.new("TextLabel")
 				emptyLbl.Name = "EmptyLabel"
@@ -10835,7 +10921,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 
 		local function ToggleDropdown(forceState: boolean?)
 			isOpen = (forceState ~= nil) and forceState or (not isOpen)
-			ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+			RefreshHeaderValue(true)
 			TweenService:Create(Wrapper, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 				Size = UDim2.new(1, 0, 0, isOpen and openH or closedH),
 			}):Play()
@@ -10870,14 +10956,14 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 							SelectedMultiMap[tostring(k)] = true
 						end
 					end
-					ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+					RefreshHeaderValue(true)
 					RefreshOptionHighlights()
 					if fireCb then
 						Callback(GetMultiSelectedList())
 					end
 				elseif not IsMulti then
 					SelectedSingle = v
-					ValueLbl.Text = FormatSelectedHeader() .. (isOpen and "  ^" or "  v")
+					RefreshHeaderValue(true)
 					RefreshOptionHighlights()
 					if fireCb then
 						Callback(SelectedSingle)
@@ -11015,7 +11101,9 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		multiBarHost.Size = UDim2.new(1, 0, 0, 32)
 		multiBarHost.BackgroundTransparency = 1
 		multiBarHost.BorderSizePixel = 0
-		multiBarHost.ZIndex = 20 -- above the page elements it floats over while stuck
+		-- High ZIndex for the whole bar (page elements use 8-12): while it is stuck, the content that scrolls
+		-- underneath can never be drawn over it (the ScreenGui compares ZIndex globally).
+		multiBarHost.ZIndex = 22 -- above the page elements it floats over while stuck
 		multiBarHost.Parent = containerFrame
 
 		-- Opaque backing behind the bar: it fades in only while the bar is stuck, so the content that scrolls
@@ -11026,7 +11114,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		stickyBacking.BackgroundColor3 = ThemeState.ContentBg
 		stickyBacking.BackgroundTransparency = 1
 		stickyBacking.BorderSizePixel = 0
-		stickyBacking.ZIndex = 20
+		stickyBacking.ZIndex = 22
 		stickyBacking.Parent = multiBarHost
 		local stickyBackingC = Instance.new("UICorner")
 		stickyBackingC.CornerRadius = UDim.new(0, 12)
@@ -11038,7 +11126,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		multiBar.BackgroundColor3 = ThemeState.SubCardBg
 		multiBar.BackgroundTransparency = math.clamp(cardTransp + 0.08, 0.08, 0.85)
 		multiBar.BorderSizePixel = 0
-		multiBar.ZIndex = 21
+		multiBar.ZIndex = 23
 		multiBar.Parent = multiBarHost
 
 		local barCorner = Instance.new("UICorner")
@@ -11054,7 +11142,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		hoverPill.BackgroundColor3 = ThemeState.CardBg
 		hoverPill.BackgroundTransparency = 1
 		hoverPill.BorderSizePixel = 0
-		hoverPill.ZIndex = 9
+		hoverPill.ZIndex = 24
 		hoverPill.Parent = multiBar
 		local hoverPillC = Instance.new("UICorner")
 		hoverPillC.CornerRadius = UDim.new(0, 8)
@@ -11067,7 +11155,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		activePill.BackgroundColor3 = ThemeState.CardBg
 		activePill.BackgroundTransparency = 0.1
 		activePill.BorderSizePixel = 0
-		activePill.ZIndex = 10
+		activePill.ZIndex = 25
 		activePill.Parent = multiBar
 		local activePillC = Instance.new("UICorner")
 		activePillC.CornerRadius = UDim.new(0, 8)
@@ -11078,7 +11166,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		btnRow.Size = UDim2.new(1, 0, 1, 0)
 		btnRow.BackgroundTransparency = 1
 		btnRow.BorderSizePixel = 0
-		btnRow.ZIndex = 11
+		btnRow.ZIndex = 26
 		btnRow.Parent = multiBar
 
 		local barList = Instance.new("UIListLayout")
@@ -11098,7 +11186,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 		activeLine.Size = UDim2.fromOffset(0, 2)
 		activeLine.BackgroundColor3 = ThemeState.AccentLine
 		activeLine.BorderSizePixel = 0
-		activeLine.ZIndex = 12
+		activeLine.ZIndex = 27
 		activeLine.Parent = multiBar
 		local activeLineC = Instance.new("UICorner")
 		activeLineC.CornerRadius = UDim.new(1, 0)
@@ -11369,7 +11457,7 @@ local function AttachElementsAPI(targetObj: { [string]: any }, containerFrame: G
 			sBtn.TextSize = 11
 			sBtn.AutoButtonColor = false
 			sBtn.LayoutOrder = idx
-			sBtn.ZIndex = 11
+			sBtn.ZIndex = 26
 			sBtn.Parent = btnRow
 
 			subTabButtons[#subTabButtons + 1] = { Btn = sBtn, Name = sName }
