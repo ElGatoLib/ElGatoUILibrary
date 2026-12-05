@@ -34,6 +34,21 @@ SearchPlaceholder = "Buscar...",
 NoResults = "Sin resultados",
 ConfirmCloseTitle = "¿Seguro que querés cerrar la ventana?",
 Cancel = "Cancelar",
+ConfirmSaveTitle = "¿Guardar?",
+ConfirmDeleteTitle = "¿Eliminar?",
+ConfirmSaveBtn = "Guardar",
+ConfirmDeleteBtn = "Eliminar",
+ConfirmSaveConfig = "Se va a sobrescribir la config \"%s\" con los valores actuales.",
+ConfirmDeleteConfig = "La config \"%s\" se va a borrar para siempre.",
+ConfirmSaveTheme = "Se va a sobrescribir el tema \"%s\" con los colores actuales.",
+ConfirmDeleteTheme = "El tema \"%s\" se va a borrar para siempre.",
+ConfirmResetDefaultTheme = "\"%s\" deja de ser el tema por defecto y ya no se cargará al ejecutar. El tema sigue guardado.",
+ResetDefaultTheme = "Reset default theme",
+ConfirmResetTitle = "¿Restablecer?",
+ConfirmResetBtn = "Restablecer",
+NoDefaultTheme = "No hay ningún tema por defecto",
+DefaultThemeReset = "Tema por defecto quitado",
+DefaultThemeResetDesc = "Al ejecutar se usará el tema base.",
 Continue = "Continuar",
 Close = "Cerrar",
 DontShowAgain = "No volver a mostrar esto",
@@ -164,7 +179,7 @@ ColorSettingsReset = "Reset picker settings",
 ColorSettingsImage = "Image",
 UseImage = "Use image instead",
 UseImageDesc = "Show an image or decal",
-ImageOnlyWindow = "Only for the window and pop-up background (Themes tab)",
+ImageOnlyWindow = "Only for the window background (Themes tab)",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Tema guardado",
 BaseThemeNoOverwrite = "El tema base no se puede sobrescribir. Creá uno nuevo.",
@@ -182,6 +197,21 @@ SearchPlaceholder = "Search...",
 NoResults = "No results",
 ConfirmCloseTitle = "Are you sure you want to close the window?",
 Cancel = "Cancel",
+ConfirmSaveTitle = "Save?",
+ConfirmDeleteTitle = "Delete?",
+ConfirmSaveBtn = "Save",
+ConfirmDeleteBtn = "Delete",
+ConfirmSaveConfig = "The config \"%s\" will be overwritten with the current values.",
+ConfirmDeleteConfig = "The config \"%s\" will be deleted permanently.",
+ConfirmSaveTheme = "The theme \"%s\" will be overwritten with the current colors.",
+ConfirmDeleteTheme = "The theme \"%s\" will be deleted permanently.",
+ConfirmResetDefaultTheme = "\"%s\" will stop being the default theme and will no longer load on execute. The theme stays saved.",
+ResetDefaultTheme = "Reset default theme",
+ConfirmResetTitle = "Reset?",
+ConfirmResetBtn = "Reset",
+NoDefaultTheme = "There is no default theme",
+DefaultThemeReset = "Default theme removed",
+DefaultThemeResetDesc = "The base theme will be used on execute.",
 Continue = "Continue",
 Close = "Close",
 DontShowAgain = "Don't show this again",
@@ -312,7 +342,7 @@ ColorSettingsReset = "Reset picker settings",
 ColorSettingsImage = "Image",
 UseImage = "Use image instead",
 UseImageDesc = "Show an image or decal",
-ImageOnlyWindow = "Only for the window and pop-up background (Themes tab)",
+ImageOnlyWindow = "Only for the window background (Themes tab)",
 SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Theme saved",
 BaseThemeNoOverwrite = "The base theme can't be overwritten. Create a new one.",
@@ -2995,9 +3025,9 @@ end
 BindTheme(function()
 	MainFrame.BackgroundColor3 = ThemeState.WindowBg
 	local windowTransp = ComputeAlphaTransparency(0, ThemeAlphaState.WindowBg)
-	-- the window image respects the background transparency exactly like the color does:
-	-- the image replaces the color and uses the same transparency
-	local hasWindowImg = ImageKit.Attach(MainFrame, "WindowBgImage", MainFrame:GetAttribute("WindowBgImage"), windowTransp, 0)
+	-- the window background image uses the same transparency set in CreateWindow (Config.Transparency),
+	-- not the alpha of the color picker
+	local hasWindowImg = ImageKit.Attach(MainFrame, "WindowBgImage", MainFrame:GetAttribute("WindowBgImage"), rawTransparency, 0)
 	MainFrame.BackgroundTransparency = hasWindowImg and 1 or windowTransp
 	MainStroke.Color = BrightenColor(ThemeState.WindowBg, 0.25)
 end)
@@ -7169,10 +7199,8 @@ end, 0.16, 0.15)
 
 BindTheme(function()
 	PopupCard.BackgroundColor3 = ThemeState.PopupBg
-	-- with an image the image covers the whole pop-up background and ignores the transparency (always opaque);
-	-- the transparency only applies to the plain color. (The window background image does respect it.)
-	local hasPopupImage = ImageKit.Attach(PopupCard, "PopupBgImage", MainFrame:GetAttribute("PopupBgImage"), 0, 0)
-	PopupCard.BackgroundTransparency = hasPopupImage and 1 or ComputeAlphaTransparency(0, ThemeAlphaState.PopupBg)
+	-- the pop-up background is always a plain color (images are only allowed for the window background)
+	PopupCard.BackgroundTransparency = ComputeAlphaTransparency(0, ThemeAlphaState.PopupBg)
 	PopupTitleLbl.TextColor3 = ThemeState.TextColor
 	PopupContentLbl.TextColor3 = ThemeState.MutedText
 	DontShowLbl.TextColor3 = ThemeState.MutedText
@@ -7856,6 +7884,20 @@ function WindowFunctions:Popup(PopConfig: any)
 	ShowPopupModal(PopConfig)
 end
 WindowFunctions.CreatePopup = WindowFunctions.Popup
+
+-- Confirmation before saving / deleting (avoids misclicks). The action only runs if "Continue" is pressed.
+local function ConfirmAction(kind: string, content: string, onConfirm: () -> ())
+	local isDelete = (kind == "delete")
+	local isReset = (kind == "reset")
+	ShowPopupModal({
+		Title = isDelete and Tr("ConfirmDeleteTitle") or (isReset and Tr("ConfirmResetTitle") or Tr("ConfirmSaveTitle")),
+		Content = content,
+		Type = isDelete and "critical" or "warning",
+		AllowDontShowAgain = false,
+		ContinueText = isDelete and Tr("ConfirmDeleteBtn") or (isReset and Tr("ConfirmResetBtn") or Tr("ConfirmSaveBtn")),
+		OnContinue = onConfirm,
+	})
+end
 
 -- ==========================================
 -- FULLSCREEN BUTTON (between Minimize and Close)
@@ -8912,7 +8954,6 @@ local function SerializeCurrentTheme()
 		AccentLine = SerializeColor3(ThemeRaw.AccentLine),
 		PopupBg = SerializeColor3(ThemeRaw.PopupBg),
 		WindowBgImage = MainFrame:GetAttribute("WindowBgImage"),
-		PopupBgImage = MainFrame:GetAttribute("PopupBgImage"),
 		Alphas = {
 			WindowBg = ThemeAlphaState.WindowBg,
 			SidebarCard = ThemeAlphaState.SidebarCard,
@@ -8939,8 +8980,6 @@ local function ApplyThemeData(themeTbl: any)
 	-- window background image (themes saved without one clear it)
 	local winImg = ImageKit.Normalize(themeTbl.WindowBgImage)
 	MainFrame:SetAttribute("WindowBgImage", winImg)
-	local popImg = ImageKit.Normalize(themeTbl.PopupBgImage)
-	MainFrame:SetAttribute("PopupBgImage", popImg)
 	for k, _ in pairs(ThemeRaw) do
 		local dec = DeserializeColor3(themeTbl[k])
 		if dec then
@@ -8948,7 +8987,7 @@ local function ApplyThemeData(themeTbl: any)
 			local savedA = (type(themeTbl.Alphas) == "table" and tonumber(themeTbl.Alphas[k])) or 1
 			ThemeAlphaState[k] = math.clamp(savedA, 0, 1)
 			if type(ThemePickerSetters[k]) == "function" then
-				ThemePickerSetters[k](dec, ThemeAlphaState[k], (k == "WindowBg" and winImg) or (k == "PopupBg" and popImg) or nil)
+				ThemePickerSetters[k](dec, ThemeAlphaState[k], (k == "WindowBg" and winImg) or nil)
 			end
 		end
 	end
@@ -8966,7 +9005,6 @@ end
 
 local function ResetThemeToDefault()
 	MainFrame:SetAttribute("WindowBgImage", nil)
-	MainFrame:SetAttribute("PopupBgImage", nil)
 	for k, defCol in pairs(DefaultPalette) do
 		(ThemeState :: any)[k] = defCol
 		ThemeAlphaState[k] = 1
@@ -11647,26 +11685,28 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 						})
 						return
 					end
-					local cleanSel = SanitizeFileName(selectedConfigName, DefaultConfigName)
-					local _, entryFolder, filePath = GetConfigEntryPaths(cleanSel)
-					EnsureFolder(GetBaseProjectPath())
-					EnsureFolder(GetConfigsRootPath())
-					EnsureFolder(entryFolder)
-					local ok, err = SaveJsonFile(entryFolder, filePath, BuildConfigPayload())
-					if ok then
-						RefreshConfigDropdown(cleanSel)
-						WindowFunctions:Notify({
-							Title = Tr("ConfigSaved"),
-							Content = Tr("SavedIn", filePath),
-							Duration = 3,
-						})
-					else
-						WindowFunctions:Notify({
-							Title = Tr("ErrorSaveConfig"),
-							Content = tostring(err),
-							Duration = 3.5,
-						})
-					end
+					ConfirmAction("save", Tr("ConfirmSaveConfig", SanitizeFileName(selectedConfigName, DefaultConfigName)), function()
+						local cleanSel = SanitizeFileName(selectedConfigName, DefaultConfigName)
+						local _, entryFolder, filePath = GetConfigEntryPaths(cleanSel)
+						EnsureFolder(GetBaseProjectPath())
+						EnsureFolder(GetConfigsRootPath())
+						EnsureFolder(entryFolder)
+						local ok, err = SaveJsonFile(entryFolder, filePath, BuildConfigPayload())
+						if ok then
+							RefreshConfigDropdown(cleanSel)
+							WindowFunctions:Notify({
+								Title = Tr("ConfigSaved"),
+								Content = Tr("SavedIn", filePath),
+								Duration = 3,
+							})
+						else
+							WindowFunctions:Notify({
+								Title = Tr("ErrorSaveConfig"),
+								Content = tostring(err),
+								Duration = 3.5,
+							})
+						end
+					end)
 				end,
 			})
 
@@ -11709,23 +11749,25 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 						})
 						return
 					end
-					local ok, info = DeleteConfigEntry(selectedConfigName)
-					if ok then
-						selectedConfigName = nil
-						cfgDropdown.SetValue(nil)
-						RefreshConfigDropdown(nil)
-						WindowFunctions:Notify({
-							Title = Tr("ConfigDeleted"),
-							Content = tostring(info),
-							Duration = 3,
-						})
-					else
-						WindowFunctions:Notify({
-							Title = Tr("ErrorDeleteConfig"),
-							Content = tostring(info),
-							Duration = 3.5,
-						})
-					end
+					ConfirmAction("delete", Tr("ConfirmDeleteConfig", SanitizeFileName(selectedConfigName, DefaultConfigName)), function()
+						local ok, info = DeleteConfigEntry(selectedConfigName)
+						if ok then
+							selectedConfigName = nil
+							cfgDropdown.SetValue(nil)
+							RefreshConfigDropdown(nil)
+							WindowFunctions:Notify({
+								Title = Tr("ConfigDeleted"),
+								Content = tostring(info),
+								Duration = 3,
+							})
+						else
+							WindowFunctions:Notify({
+								Title = Tr("ErrorDeleteConfig"),
+								Content = tostring(info),
+								Duration = 3.5,
+							})
+						end
+					end)
 				end,
 			})
 		end
@@ -11826,24 +11868,26 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 						})
 						return
 					end
-					local _, tFile = GetThemeFilePath(cleanT)
-					EnsureFolder(GetBaseProjectPath())
-					EnsureFolder(GetThemesRootPath())
-					local ok, err = SaveJsonFile(GetThemesRootPath(), tFile, SerializeCurrentTheme())
-					if ok then
-						RefreshThemeDropdown(cleanT)
-						WindowFunctions:Notify({
-							Title = Tr("ThemeSaved"),
-							Content = Tr("SavedIn", tFile),
-							Duration = 3,
-						})
-					else
-						WindowFunctions:Notify({
-							Title = Tr("ErrorSaveConfig"),
-							Content = tostring(err),
-							Duration = 3.5,
-						})
-					end
+					ConfirmAction("save", Tr("ConfirmSaveTheme", cleanT), function()
+						local _, tFile = GetThemeFilePath(cleanT)
+						EnsureFolder(GetBaseProjectPath())
+						EnsureFolder(GetThemesRootPath())
+						local ok, err = SaveJsonFile(GetThemesRootPath(), tFile, SerializeCurrentTheme())
+						if ok then
+							RefreshThemeDropdown(cleanT)
+							WindowFunctions:Notify({
+								Title = Tr("ThemeSaved"),
+								Content = Tr("SavedIn", tFile),
+								Duration = 3,
+							})
+						else
+							WindowFunctions:Notify({
+								Title = Tr("ErrorSaveConfig"),
+								Content = tostring(err),
+								Duration = 3.5,
+							})
+						end
+					end)
 				end,
 			})
 
@@ -11900,31 +11944,33 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 						})
 						return
 					end
-					local ok, info = DeleteThemeFile(cleanT)
-					if ok then
-						-- if it was the default theme, go back to the base theme
-						if currentDefaultThemeName == cleanT then
-							currentDefaultThemeName = "elgato theme"
-							SaveJsonFile(GetThemesRootPath(), GetDefaultThemeMetaPath(), {
-								DefaultTheme = "elgato theme",
-								Executor = ExecutorInfo.RawName,
+					ConfirmAction("delete", Tr("ConfirmDeleteTheme", cleanT), function()
+						local ok, info = DeleteThemeFile(cleanT)
+						if ok then
+							-- if it was the default theme, go back to the base theme
+							if currentDefaultThemeName == cleanT then
+								currentDefaultThemeName = "elgato theme"
+								SaveJsonFile(GetThemesRootPath(), GetDefaultThemeMetaPath(), {
+									DefaultTheme = "elgato theme",
+									Executor = ExecutorInfo.RawName,
+								})
+							end
+							selectedThemeName = nil
+							themeDropdown.SetValue(nil)
+							RefreshThemeDropdown(nil)
+							WindowFunctions:Notify({
+								Title = Tr("ThemeDeleted"),
+								Content = tostring(info),
+								Duration = 3,
+							})
+						else
+							WindowFunctions:Notify({
+								Title = Tr("ErrorDeleteConfig"),
+								Content = tostring(info),
+								Duration = 3.5,
 							})
 						end
-						selectedThemeName = nil
-						themeDropdown.SetValue(nil)
-						RefreshThemeDropdown(nil)
-						WindowFunctions:Notify({
-							Title = Tr("ThemeDeleted"),
-							Content = tostring(info),
-							Duration = 3,
-						})
-					else
-						WindowFunctions:Notify({
-							Title = Tr("ErrorDeleteConfig"),
-							Content = tostring(info),
-							Duration = 3.5,
-						})
-					end
+					end)
 				end,
 			})
 
@@ -11955,6 +12001,37 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 						Content = Tr("DefaultThemeDesc", cleanT),
 						Duration = 3,
 					})
+				end,
+			})
+
+			-- "Reset default theme": removes the default mark (whatever is selected in the dropdown).
+			-- The theme file is NOT deleted; on the next execute the base theme is used.
+			themesSub:CreateButton({
+				Name = Tr("ResetDefaultTheme"),
+				Callback = function()
+					local defName = currentDefaultThemeName
+					if not defName or defName == "elgato theme" then
+						WindowFunctions:Notify({
+							Title = Tr("ResetDefaultTheme"),
+							Content = Tr("NoDefaultTheme"),
+							Duration = 2.5,
+						})
+						return
+					end
+					ConfirmAction("reset", Tr("ConfirmResetDefaultTheme", defName), function()
+						currentDefaultThemeName = "elgato theme"
+						SaveJsonFile(GetThemesRootPath(), GetDefaultThemeMetaPath(), {
+							DefaultTheme = "elgato theme",
+							Executor = ExecutorInfo.RawName,
+						})
+						-- the dropdown stops showing "(default)" next to that theme
+						RefreshThemeDropdown(nil)
+						WindowFunctions:Notify({
+							Title = Tr("DefaultThemeReset"),
+							Content = Tr("DefaultThemeResetDesc"),
+							Duration = 3,
+						})
+					end)
 				end,
 			})
 
@@ -11996,17 +12073,13 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 					Default = (ThemeRaw :: any)[tKey],
 					Alpha = ThemeAlphaState[tKey] or 1,
 					_IsThemePicker = true,
-					_AllowImage = (tKey == "WindowBg" or tKey == "PopupBg"), -- only the window and pop-up backgrounds can use an image
-					Image = (tKey == "WindowBg" and MainFrame:GetAttribute("WindowBgImage"))
-						or (tKey == "PopupBg" and MainFrame:GetAttribute("PopupBgImage"))
-						or nil,
+					_AllowImage = (tKey == "WindowBg"), -- only the window background can use an image
+					Image = (tKey == "WindowBg" and MainFrame:GetAttribute("WindowBgImage")) or nil,
 					Callback = function(chosenCol: Color3, chosenAlpha: number, _transp: any, _grad: any, chosenImage: any)
 						(ThemeState :: any)[tKey] = chosenCol
 						ThemeAlphaState[tKey] = math.clamp(chosenAlpha or 1, 0, 1)
 						if tKey == "WindowBg" then
 							MainFrame:SetAttribute("WindowBgImage", chosenImage)
-						elseif tKey == "PopupBg" then
-							MainFrame:SetAttribute("PopupBgImage", chosenImage)
 						end
 						BroadcastThemeUpdate()
 					end,
