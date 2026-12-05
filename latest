@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.82
+-- ELGATO UI LIBRARY - V4.84
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -2994,9 +2994,12 @@ end
 
 BindTheme(function()
 	MainFrame.BackgroundColor3 = ThemeState.WindowBg
-	MainFrame.BackgroundTransparency = ComputeAlphaTransparency(0, ThemeAlphaState.WindowBg)
+	local windowTransp = ComputeAlphaTransparency(0, ThemeAlphaState.WindowBg)
+	-- the window image respects the background transparency exactly like the color does:
+	-- the image replaces the color and uses the same transparency
+	local hasWindowImg = ImageKit.Attach(MainFrame, "WindowBgImage", MainFrame:GetAttribute("WindowBgImage"), windowTransp, 0)
+	MainFrame.BackgroundTransparency = hasWindowImg and 1 or windowTransp
 	MainStroke.Color = BrightenColor(ThemeState.WindowBg, 0.25)
-	ImageKit.ApplyToWindow(MainFrame, MainFrame:GetAttribute("WindowBgImage"), ThemeAlphaState.WindowBg)
 end)
 
 -- ==========================================
@@ -7166,8 +7169,9 @@ end, 0.16, 0.15)
 
 BindTheme(function()
 	PopupCard.BackgroundColor3 = ThemeState.PopupBg
-	-- with an image the image covers the pop-up background (and keeps its transparency)
-	local hasPopupImage = ImageKit.Attach(PopupCard, "PopupBgImage", MainFrame:GetAttribute("PopupBgImage"), math.clamp(1 - ThemeAlphaState.PopupBg, 0, 1), 0)
+	-- with an image the image covers the whole pop-up background and ignores the transparency (always opaque);
+	-- the transparency only applies to the plain color. (The window background image does respect it.)
+	local hasPopupImage = ImageKit.Attach(PopupCard, "PopupBgImage", MainFrame:GetAttribute("PopupBgImage"), 0, 0)
 	PopupCard.BackgroundTransparency = hasPopupImage and 1 or ComputeAlphaTransparency(0, ThemeAlphaState.PopupBg)
 	PopupTitleLbl.TextColor3 = ThemeState.TextColor
 	PopupContentLbl.TextColor3 = ThemeState.MutedText
@@ -8996,16 +9000,38 @@ function WindowFunctions:LoadConfig(customName: any)
 end
 
 local currentDefaultThemeName = "elgato theme"
+-- AUTOLOAD: every time the script runs, the theme marked as default (Themes tab > "Set as default theme")
+-- is applied automatically. If no theme is marked as default, nothing is loaded.
 do
 	local defaultMeta = LoadJsonFile(GetDefaultThemeMetaPath())
 	if type(defaultMeta) == "table" and type(defaultMeta.DefaultTheme) == "string" and defaultMeta.DefaultTheme ~= "" then
 		currentDefaultThemeName = SanitizeFileName(defaultMeta.DefaultTheme, "elgato theme")
-		local _, tFile = GetThemeFilePath(currentDefaultThemeName)
-		local tData = LoadJsonFile(tFile)
-		if type(tData) == "table" then
-			ApplyThemeData(tData)
+		if currentDefaultThemeName ~= "elgato theme" then
+			local _, tFile = GetThemeFilePath(currentDefaultThemeName)
+			local tData = LoadJsonFile(tFile)
+			if type(tData) == "table" then
+				ApplyThemeData(tData)
+			end
 		end
 	end
+end
+
+-- Saved themes dropdown: the default theme is shown as "name (default)"
+-- (SanitizeFileName removes that suffix when the option is chosen)
+function WindowFunctions._FormatThemeOption(name: any): string
+	local clean = SanitizeFileName(name, "elgato theme")
+	if clean ~= "elgato theme" and clean == currentDefaultThemeName then
+		return clean .. " (default)"
+	end
+	return clean
+end
+
+function WindowFunctions._ThemeOptions(): { string }
+	local list: { string } = {}
+	for _, n in ipairs(ListSavedThemes()) do
+		list[#list + 1] = WindowFunctions._FormatThemeOption(n)
+	end
+	return list
 end
 
 -- ==========================================
@@ -11720,11 +11746,10 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 			})
 
 			local selectedThemeName: string? = nil
-			local savedThemeList = ListSavedThemes()
 
 			local themeDropdown = themesSub:CreateDropdown({
 				Name = Tr("SavedThemes"),
-				Options = savedThemeList,
+				Options = WindowFunctions._ThemeOptions(),
 				NoDefault = true,
 				Placeholder = Tr("SelectOne"),
 				EmptyText = Tr("NoThemesSaved"),
@@ -11742,7 +11767,10 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 				if focusName and focusName ~= "" then
 					selectedThemeName = SanitizeFileName(focusName, "elgato theme")
 				end
-				themeDropdown.SetOptions(updated, selectedThemeName)
+				themeDropdown.SetOptions(
+					WindowFunctions._ThemeOptions(),
+					selectedThemeName and WindowFunctions._FormatThemeOption(selectedThemeName) or nil
+				)
 			end
 
 			newThemeBox.SetActionCallback(function()
@@ -11969,6 +11997,9 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 					Alpha = ThemeAlphaState[tKey] or 1,
 					_IsThemePicker = true,
 					_AllowImage = (tKey == "WindowBg" or tKey == "PopupBg"), -- only the window and pop-up backgrounds can use an image
+					Image = (tKey == "WindowBg" and MainFrame:GetAttribute("WindowBgImage"))
+						or (tKey == "PopupBg" and MainFrame:GetAttribute("PopupBgImage"))
+						or nil,
 					Callback = function(chosenCol: Color3, chosenAlpha: number, _transp: any, _grad: any, chosenImage: any)
 						(ThemeState :: any)[tKey] = chosenCol
 						ThemeAlphaState[tKey] = math.clamp(chosenAlpha or 1, 0, 1)
