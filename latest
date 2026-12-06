@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.93
+-- ELGATO UI LIBRARY - V4.89
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -79,17 +79,6 @@ ErrorSaveConfig = "Error al guardar",
 ErrorLoadConfig = "Error al cargar",
 SubTabConfigs = "Configs.",
 SubTabThemes = "Themes",
-SubTabWindow = "Ventana",
-WinBlur = "Desenfoque de fondo (blur)",
-WinBlurDesc = "Efecto de vidrio esmerilado detrás de la ventana y las notificaciones.",
-WinTransparency = "Transparencia de la ventana (%)",
-WinGlow = "Brillo del cursor",
-WinGlowDesc = "Luz que sigue al mouse sobre los elementos clickeables.",
-WinElemAnim = "Animación de elementos",
-WinElemAnimDesc = "Los elementos de cada tab aparecen uno tras otro al abrirlo.",
-WinRecenter = "Centrar ventana",
-WinFullscreen = "Pantalla completa",
-WinHeader = "Configuración de la ventana",
 CreateThemeHeader = "Crear Tema (%s)",
 ThemeNamePlaceholder = "Nombre del tema...",
 SavedThemes = "Temas guardados",
@@ -253,17 +242,6 @@ ErrorSaveConfig = "Error saving config",
 ErrorLoadConfig = "Error loading config",
 SubTabConfigs = "Configs.",
 SubTabThemes = "Themes",
-SubTabWindow = "Window",
-WinBlur = "Background blur",
-WinBlurDesc = "Frosted glass effect behind the window and notifications.",
-WinTransparency = "Window transparency (%)",
-WinGlow = "Cursor glow",
-WinGlowDesc = "Light that follows the mouse over clickable elements.",
-WinElemAnim = "Element animation",
-WinElemAnimDesc = "The elements of each tab appear one after another when it opens.",
-WinRecenter = "Center window",
-WinFullscreen = "Fullscreen",
-WinHeader = "Window settings",
 CreateThemeHeader = "Create Theme (%s)",
 ThemeNamePlaceholder = "Theme name...",
 SavedThemes = "Saved themes",
@@ -2870,6 +2848,9 @@ do
 	end
 
 	AttachCursorGlow = function(clickable: GuiObject, target: GuiObject)
+		if not EnableCursorGlow then
+			return
+		end
 		local rec: GlowRecord = {
 			clickable = clickable,
 			target = target,
@@ -2880,7 +2861,7 @@ do
 		}
 
 		clickable.MouseEnter:Connect(function()
-			if not EnableCursorGlow or IsBlockedByOverlay(clickable) then
+			if IsBlockedByOverlay(clickable) then
 				return
 			end
 			-- does not apply to very small elements (switches, swatches, thin bars)
@@ -3018,7 +2999,7 @@ MainStroke.Transparency = IsTransparentFrostMode and 0.14 or 0.22
 MainStroke.Parent = MainFrame
 
 local BlurSheenLayer: Frame? = nil
-if true then -- always built: the blur can be turned on/off live from the Window sub-tab
+if EnableBlurUI then
 	local sheen = Instance.new("Frame")
 	sheen.Name = "FrostSheenLayer"
 	sheen.Size = UDim2.new(1, 0, 1, 0)
@@ -3026,7 +3007,6 @@ if true then -- always built: the blur can be turned on/off live from the Window
 	sheen.BackgroundTransparency = 0.95
 	sheen.BorderSizePixel = 0
 	sheen.ZIndex = 1
-	sheen.Visible = EnableBlurUI
 	sheen.Parent = MainFrame
 	local sCorner = Instance.new("UICorner")
 	sCorner.CornerRadius = UDim.new(0, MainCornerRadius)
@@ -3057,7 +3037,7 @@ end)
 -- BLUR UI: frosted glass behind the MainFrame
 -- (glass parts attached to the camera + DepthOfField; only blurs the window area)
 -- ==========================================
-if true then
+if EnableBlurUI then
 	pcall(function()
 		local glassFolder = Instance.new("Folder")
 		glassFolder.Name = "ElGatoUIBlurGlass"
@@ -3125,7 +3105,7 @@ if true then
 
 			-- 0 = window invisible, 1 = fully visible: the blur follows the fade instead of switching on abruptly
 			local visAmount = math.clamp((1 - MainFrame.GroupTransparency) / math.max(0.05, 1 - rawTransparency), 0, 1)
-			local shouldShow = EnableBlurUI and ScreenGui.Enabled and MainFrame.Visible and visAmount > 0.02
+			local shouldShow = ScreenGui.Enabled and MainFrame.Visible and visAmount > 0.02
 			-- Vertical correction: if the ScreenGui is already offset from the viewport that offset is used;
 			-- otherwise Roblox's top bar inset is used (the blur used to come out shifted upward).
 			local originOff = GetGuiOriginOffset()
@@ -8430,7 +8410,7 @@ WindowFunctions.SetToggleKey = WindowFunctions.SetWindowKeybind
 -- It lives in a do-block and keeps its API in WindowFunctions._NotifBlur so it does not use CreateWindow's locals.
 -- ==========================================
 do
-	if true then
+	if EnableBlurUI then
 		local NOTIF_BLUR_INSET = 0 -- px the blur is inset from the edge (0 = reaches exactly the line)
 		local NOTIF_BLUR_CORNER = 0.7 -- how much of the card's radius is left without blur at the corners
 		local NOTIF_SHOWN_TRANSPARENCY = 0.08 -- GroupTransparency of the already visible card (same value Notify uses)
@@ -8678,7 +8658,7 @@ function WindowFunctions:Notify(NotifConfig: any)
 	card.Parent = NotifHolder
 
 	-- Blur UI: frosted glass behind the whole card (Window:Notify({ Blur = false }) to remove it)
-	if EnableBlurUI and NotifConfig.Blur ~= false and WindowFunctions._NotifBlur then
+	if NotifConfig.Blur ~= false and WindowFunctions._NotifBlur then
 		pcall(WindowFunctions._NotifBlur.Attach, card)
 	end
 
@@ -12039,86 +12019,11 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 	if string.lower(TabName) == "config" or string.lower(TabName) == "configs" then
 		local subTabs = TabFunctions:CreateMultiTabs({
 			Name = "ConfigSubTabs",
-			Tabs = { Tr("SubTabConfigs"), Tr("SubTabThemes"), Tr("SubTabWindow") },
+			Tabs = { Tr("SubTabConfigs"), Tr("SubTabThemes") },
 		})
 
 		local cfgSub = subTabs[Tr("SubTabConfigs")]
 		local themesSub = subTabs[Tr("SubTabThemes")]
-		local windowSub = subTabs[Tr("SubTabWindow")]
-
-		-- ==========================================
-		-- WINDOW SUB-TAB: window settings (all of them are saved in the selected config)
-		-- ==========================================
-		if windowSub then
-			windowSub:CreateToggle({
-				Name = Tr("WinBlur"),
-				Flag = "__Window_Blur",
-				Default = EnableBlurUI,
-				Description = Tr("WinBlurDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					EnableBlurUI = v == true
-					if BlurSheenLayer then
-						BlurSheenLayer.Visible = EnableBlurUI
-					end
-				end,
-			})
-
-			windowSub:CreateSlider({
-				Name = Tr("WinTransparency"),
-				Flag = "__Window_Transparency",
-				Min = 0,
-				Max = 80,
-				Default = math.floor(rawTransparency * 100 + 0.5),
-				Callback = function(v)
-					rawTransparency = math.clamp((tonumber(v) or 0) / 100, 0, 0.8)
-					IsTransparentFrostMode = rawTransparency > 0.02
-					panelTransp = math.clamp(rawTransparency * 0.65, 0, 0.75)
-					cardTransp = math.clamp(rawTransparency * 0.72, 0, 0.8)
-					MainStroke.Transparency = IsTransparentFrostMode and 0.14 or 0.22
-					if not isHidden and MainFrame.Visible then
-						ApplyVisibilityVisual()
-					end
-					BroadcastThemeUpdate() -- repaints what depends on the panel transparency and the bg image
-				end,
-			})
-
-			windowSub:CreateToggle({
-				Name = Tr("WinGlow"),
-				Flag = "__Window_CursorGlow",
-				Default = EnableCursorGlow,
-				Description = Tr("WinGlowDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					EnableCursorGlow = v == true
-				end,
-			})
-
-			windowSub:CreateToggle({
-				Name = Tr("WinElemAnim"),
-				Flag = "__Window_ElementAnimation",
-				Default = Config.ElementAnimation ~= false,
-				Description = Tr("WinElemAnimDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					Config.ElementAnimation = v == true
-				end,
-			})
-
-			windowSub:CreateButton({
-				Name = Tr("WinFullscreen"),
-				Callback = function()
-					WindowFunctions:ToggleFullscreen()
-				end,
-			})
-
-			windowSub:CreateButton({
-				Name = Tr("WinRecenter"),
-				Callback = function()
-					RecenterWindowSmooth()
-				end,
-			})
-		end
 
 		if cfgSub then
 			cfgSub:CreateParagraph({
