@@ -7763,7 +7763,7 @@ local function OnMinimizePressed()
 		return -- avoids a double trigger (Activated + MouseButton1Click fire together)
 	end
 	minimizeLastClick = now
-	SetWindowHidden(true, true)
+	SetWindowHidden(true) -- same animation as the hide/show key
 end
 LV.MinimizeBtn.Activated:Connect(OnMinimizePressed)
 LV.MinimizeBtn.MouseButton1Click:Connect(OnMinimizePressed)
