@@ -2761,10 +2761,13 @@ do
 	local envI = GetEnvTable()
 	envI.ElGatoLib_Counter = (tonumber(envI.ElGatoLib_Counter) or 0) + 1
 	LV.InstanceId = envI.ElGatoLib_Counter
+	-- always strictly above every existing window (no ties, so only ONE window can win a press)
+	envI.ElGatoLib_TopOrder = math.max(tonumber(envI.ElGatoLib_TopOrder) or 0, 99) + 1
+	LV.StartOrder = envI.ElGatoLib_TopOrder
 end
 LV.ScreenGui.Name = "ElGatoLibraryUI"
 LV.ScreenGui:SetAttribute("ElGatoInstance", LV.InstanceId)
-LV.ScreenGui.DisplayOrder = 100 + LV.InstanceId -- newer windows render above older ones
+LV.ScreenGui.DisplayOrder = LV.StartOrder -- newer windows render above older ones
 LV.ScreenGui.ResetOnSpawn = false
 LV.ScreenGui.IgnoreGuiInset = true
 LV.ScreenGui.Parent = ParentGui
@@ -6584,23 +6587,91 @@ local startPos = LV.centeredPos
 -- (softTargetPos is declared further up, next to the window animations)
 local softSpeed = 8.5
 
+-- Several windows can overlap (the script can be run more than once). The same click reaches every
+-- window under the cursor, so all of them register a "claim" and only the top one (highest DisplayOrder)
+-- is allowed to react. Presses inside a window's body claim it too (without dragging), so a window
+-- hidden behind another one never starts dragging.
+function LV.BringToFront()
+	local envB = GetEnvTable()
+	local top = tonumber(envB.ElGatoLib_TopOrder) or 0
+	if LV.ScreenGui.DisplayOrder >= top and top > 0 then
+		return
+	end
+	envB.ElGatoLib_TopOrder = top + 1
+	LV.ScreenGui.DisplayOrder = envB.ElGatoLib_TopOrder
+end
+
+-- Geometric check (no dependency on event order): a press is ignored by this window when ANOTHER
+-- window with a higher DisplayOrder is visible and covers that screen point.
+do
+	local envW = GetEnvTable()
+	if type(envW.ElGatoLib_Windows) ~= "table" then
+		envW.ElGatoLib_Windows = {}
+	end
+	table.insert(envW.ElGatoLib_Windows, { gui = LV.ScreenGui, frame = LV.MainFrame })
+end
+
+function LV.IsCoveredAt(pos: Vector2): boolean
+	local list = GetEnvTable().ElGatoLib_Windows
+	if type(list) ~= "table" then
+		return false
+	end
+	local myOrder = LV.ScreenGui.DisplayOrder
+	for i = #list, 1, -1 do
+		local w = list[i]
+		if not (w.gui and w.gui.Parent) then
+			table.remove(list, i)
+		elseif w.gui ~= LV.ScreenGui and w.gui.Enabled and w.gui.DisplayOrder > myOrder and w.frame.Visible then
+			local p, sz = w.frame.AbsolutePosition, w.frame.AbsoluteSize
+			if pos.X >= p.X and pos.X <= p.X + sz.X and pos.Y >= p.Y and pos.Y <= p.Y + sz.Y then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+function LV.ClaimPress(input: InputObject, onWin: (() -> ())?, prio: number?)
+	-- input.Position excludes the top-bar inset, while these ScreenGuis use IgnoreGuiInset = true
+	local inset = Vector2.new(0, 0)
+	pcall(function()
+		inset = game:GetService("GuiService"):GetGuiInset()
+	end)
+	if LV.IsCoveredAt(Vector2.new(input.Position.X, input.Position.Y) + inset) then
+		return
+	end
+	if onWin then
+		onWin()
+	end
+end
+
 function LV.BindSoftDragSurface(surface: GuiObject)
 	surface.InputBegan:Connect(function(input)
 		if LV.resizingState.value or LV.resizingState.fullscreen then
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			LV.draggingState.value = true
-			dragStart = input.Position
-			startPos = softCurPos
-			softTargetPos = softCurPos
-			posAnim = nil
+			LV.ClaimPress(input, function()
+				if LV.resizingState.value or LV.resizingState.fullscreen then
+					return
+				end
+				LV.BringToFront()
+				LV.draggingState.value = true
+				dragStart = input.Position
+				startPos = softCurPos
+				softTargetPos = softCurPos
+				posAnim = nil
 
-			input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then
 					LV.draggingState.value = false
+					return
 				end
-			end)
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						LV.draggingState.value = false
+					end
+				end)
+			end, 2)
 		end
 	end)
 
@@ -6613,6 +6684,13 @@ end
 
 LV.BindSoftDragSurface(LV.Topbar)
 LV.BindSoftDragSurface(LV.TopControlsBar)
+
+-- the window body also claims presses, so it blocks windows behind it
+LV.MainFrame.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		LV.ClaimPress(input, LV.BringToFront, 1)
+	end
+end)
 
 LV.TrackConn(UserInputService.InputChanged:Connect(function(input)
 	if input == dragInput and LV.draggingState.value and not LV.resizingState.value then
@@ -7610,6 +7688,157 @@ LV.TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end))
 
 -- ==========================================
+-- MOBILE OPEN BAR
+-- Touch users cannot press the hide key, so when the window is hidden a small pill slides down from the
+-- top edge of the screen. Tapping it opens the window again.
+-- Config: MobileBar = true/false (default: on for touch devices). Window:SetMobileBar(bool) changes it later.
+-- (It hides itself while a FloatingButton exists, because that button already does the same job.)
+-- ==========================================
+do
+	local mbWanted = Config.MobileBar
+	if mbWanted == nil then
+		mbWanted = UserInputService.TouchEnabled
+	end
+	LV.MobileBarEnabled = mbWanted == true
+	LV.HasFloatingButton = false
+
+	local BAR_W, BAR_H = 176, 30
+	local BASE_Y = 8
+	local function TopOffset(): number
+		return 0
+	end
+
+	local Bar = Instance.new("TextButton")
+	Bar.Name = "ElGatoMobileOpenBar"
+	Bar.AnchorPoint = Vector2.new(0.5, 0)
+	Bar.Size = UDim2.fromOffset(BAR_W, BAR_H)
+	Bar.Position = UDim2.new(0.5, 0, 0, -(BAR_H + 14))
+	Bar.BackgroundColor3 = ThemeState.CardBg
+	Bar.BackgroundTransparency = 0.06
+	Bar.AutoButtonColor = false
+	Bar.Active = true
+	Bar.Text = ""
+	Bar.Visible = false
+	Bar.ZIndex = 880
+	Bar.Parent = LV.ScreenGui
+
+	local barCorner = Instance.new("UICorner")
+	barCorner.CornerRadius = UDim.new(1, 0)
+	barCorner.Parent = Bar
+
+	local barStroke = Instance.new("UIStroke")
+	barStroke.Color = ThemeState.AccentLine
+	barStroke.Thickness = 1.2
+	barStroke.Transparency = 0.35
+	barStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	barStroke.Parent = Bar
+
+	local barScale = Instance.new("UIScale")
+	barScale.Parent = Bar
+
+	-- accent dot on the left
+	local dot = Instance.new("Frame")
+	dot.Name = "Dot"
+	dot.AnchorPoint = Vector2.new(0, 0.5)
+	dot.Position = UDim2.new(0, 12, 0.5, 0)
+	dot.Size = UDim2.fromOffset(7, 7)
+	dot.BackgroundColor3 = ThemeState.AccentLine
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 881
+	dot.Parent = Bar
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(1, 0)
+	dotCorner.Parent = dot
+
+	local barText = Instance.new("TextLabel")
+	barText.Name = "Label"
+	barText.BackgroundTransparency = 1
+	barText.AnchorPoint = Vector2.new(0, 0.5)
+	barText.Position = UDim2.new(0, 26, 0.5, 0)
+	barText.Size = UDim2.new(1, -62, 1, 0)
+	barText.Font = Enum.Font.GothamBold
+	barText.TextSize = 12
+	barText.TextXAlignment = Enum.TextXAlignment.Left
+	barText.TextTruncate = Enum.TextTruncate.AtEnd
+	barText.Text = LV.TitleText
+	barText.TextColor3 = ThemeState.TextColor
+	barText.ZIndex = 881
+	barText.Parent = Bar
+
+	-- chevron on the right (bobs down gently to say "pull / tap to open")
+	local chev = Instance.new("TextLabel")
+	chev.Name = "Chevron"
+	chev.BackgroundTransparency = 1
+	chev.AnchorPoint = Vector2.new(1, 0.5)
+	chev.Position = UDim2.new(1, -12, 0.5, 0)
+	chev.Size = UDim2.fromOffset(20, 20)
+	chev.Font = Enum.Font.GothamBold
+	chev.TextSize = 15
+	chev.Text = "v"
+	chev.TextColor3 = ThemeState.AccentLine
+	chev.ZIndex = 881
+	chev.Parent = Bar
+
+	local chevBob = TweenService:Create(
+		chev,
+		TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Position = UDim2.new(1, -12, 0.5, 3) }
+	)
+
+	local barToken = 0
+	local function ShouldShow(): boolean
+		return LV.MobileBarEnabled and LV.isHidden and not LV.HasFloatingButton
+	end
+
+	local function UpdateBar()
+		barToken += 1
+		local myToken = barToken
+		if ShouldShow() then
+			Bar.Visible = true
+			TweenService:Create(Bar, TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0.5, 0, 0, TopOffset() + BASE_Y),
+			}):Play()
+			chevBob:Play()
+		else
+			chevBob:Cancel()
+			chev.Position = UDim2.new(1, -12, 0.5, 0)
+			local t = TweenService:Create(Bar, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+				Position = UDim2.new(0.5, 0, 0, TopOffset() - (BAR_H + 14)),
+			})
+			t:Play()
+			t.Completed:Connect(function()
+				if myToken == barToken then
+					Bar.Visible = false
+				end
+			end)
+		end
+	end
+	LV.UpdateMobileBar = UpdateBar
+
+	table.insert(WindowVisibilityListeners, function()
+		UpdateBar()
+	end)
+
+	Bar.Activated:Connect(function()
+		TweenService:Create(barScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.94 }):Play()
+		task.delay(0.1, function()
+			SetWindowHidden(false)
+			TweenService:Create(barScale, TweenInfo.new(0.15), { Scale = 1 }):Play()
+		end)
+	end)
+
+	LV.BindTheme(function()
+		Bar.BackgroundColor3 = ThemeState.CardBg
+		barStroke.Color = ThemeState.AccentLine
+		dot.BackgroundColor3 = ThemeState.AccentLine
+		chev.TextColor3 = ThemeState.AccentLine
+		barText.TextColor3 = ThemeState.TextColor
+	end)
+
+	UpdateBar()
+end
+
+-- ==========================================
 -- MOVE / RESIZE WITH A MODAL WINDOW OPEN
 -- The dark backdrops (colorpicker, confirmation, popups) cover the top bar and the resize corner.
 -- Transparent "proxies" are created above the modal and only exist while a modal is visible.
@@ -8208,6 +8437,14 @@ end
 -- ==========================================
 local ActiveFloatingButton: any = nil
 
+-- Window:SetMobileBar(true/false): enables or disables the "tap to open" pill shown while the window is hidden
+function WindowFunctions:SetMobileBar(enabled: boolean)
+	LV.MobileBarEnabled = enabled == true
+	if LV.UpdateMobileBar then
+		LV.UpdateMobileBar()
+	end
+end
+
 function WindowFunctions:FloatingButton(FbConfig: any)
 	FbConfig = typeof(FbConfig) == "table" and FbConfig or {}
 	if ActiveFloatingButton then
@@ -8424,10 +8661,18 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 			Btn:Destroy()
 			if ActiveFloatingButton == api then
 				ActiveFloatingButton = nil
+				LV.HasFloatingButton = false
+				if LV.UpdateMobileBar then
+					LV.UpdateMobileBar()
+				end
 			end
 		end,
 	}
 	ActiveFloatingButton = api
+	LV.HasFloatingButton = true
+	if LV.UpdateMobileBar then
+		LV.UpdateMobileBar()
+	end
 	return api
 end
 
