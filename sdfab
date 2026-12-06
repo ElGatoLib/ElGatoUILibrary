@@ -2761,6 +2761,7 @@ do
 	local envI = GetEnvTable()
 	envI.ElGatoLib_Counter = (tonumber(envI.ElGatoLib_Counter) or 0) + 1
 	LV.InstanceId = envI.ElGatoLib_Counter
+	envI.ElGatoLib_TopOrder = 100 + LV.InstanceId
 end
 LV.ScreenGui.Name = "ElGatoLibraryUI"
 LV.ScreenGui:SetAttribute("ElGatoInstance", LV.InstanceId)
@@ -6584,23 +6585,78 @@ local startPos = LV.centeredPos
 -- (softTargetPos is declared further up, next to the window animations)
 local softSpeed = 8.5
 
+-- Several windows can overlap (the script can be run more than once). The same click reaches every
+-- window under the cursor, so all of them register a "claim" and only the top one (highest DisplayOrder)
+-- is allowed to react. Presses inside a window's body claim it too (without dragging), so a window
+-- hidden behind another one never starts dragging.
+function LV.BringToFront()
+	local envB = GetEnvTable()
+	local top = tonumber(envB.ElGatoLib_TopOrder) or 0
+	if LV.ScreenGui.DisplayOrder >= top and top > 0 then
+		return
+	end
+	envB.ElGatoLib_TopOrder = top + 1
+	LV.ScreenGui.DisplayOrder = envB.ElGatoLib_TopOrder
+end
+
+function LV.ClaimPress(input: InputObject, onWin: (() -> ())?, prio: number?)
+	local envA = GetEnvTable()
+	local arb = envA.ElGatoLib_PressArb
+	if type(arb) ~= "table" then
+		arb = {}
+		envA.ElGatoLib_PressArb = arb
+	end
+	if arb.input ~= input then
+		arb.input = input
+		arb.best = nil
+		arb.scheduled = false
+	end
+	local order = LV.ScreenGui.DisplayOrder
+	local best = arb.best
+	local myPrio = prio or 1
+	if not best or order > best.order or (order == best.order and myPrio > best.prio) then
+		arb.best = { order = order, onWin = onWin, prio = myPrio }
+	end
+	if not arb.scheduled then
+		arb.scheduled = true
+		task.defer(function()
+			arb.scheduled = false
+			local winner = arb.best
+			arb.best = nil
+			if winner and winner.onWin then
+				winner.onWin()
+			end
+		end)
+	end
+end
+
 function LV.BindSoftDragSurface(surface: GuiObject)
 	surface.InputBegan:Connect(function(input)
 		if LV.resizingState.value or LV.resizingState.fullscreen then
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			LV.draggingState.value = true
-			dragStart = input.Position
-			startPos = softCurPos
-			softTargetPos = softCurPos
-			posAnim = nil
+			LV.ClaimPress(input, function()
+				if LV.resizingState.value or LV.resizingState.fullscreen then
+					return
+				end
+				LV.BringToFront()
+				LV.draggingState.value = true
+				dragStart = input.Position
+				startPos = softCurPos
+				softTargetPos = softCurPos
+				posAnim = nil
 
-			input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then
 					LV.draggingState.value = false
+					return
 				end
-			end)
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						LV.draggingState.value = false
+					end
+				end)
+			end, 2)
 		end
 	end)
 
@@ -6613,6 +6669,13 @@ end
 
 LV.BindSoftDragSurface(LV.Topbar)
 LV.BindSoftDragSurface(LV.TopControlsBar)
+
+-- the window body also claims presses, so it blocks windows behind it
+LV.MainFrame.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		LV.ClaimPress(input, LV.BringToFront, 1)
+	end
+end)
 
 LV.TrackConn(UserInputService.InputChanged:Connect(function(input)
 	if input == dragInput and LV.draggingState.value and not LV.resizingState.value then
