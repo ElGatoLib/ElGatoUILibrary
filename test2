@@ -91,6 +91,9 @@ WinElemAnimDesc = "Los elementos de cada tab aparecen uno tras otro al abrirlo."
 WinRecenter = "Centrar ventana",
 WinFullscreen = "Pantalla completa",
 WinHeader = "Configuración de la ventana",
+WinMobile = "Modo celular (vista previa)",
+WinMobileDesc = "Muestra el área de pantalla de un celular para ver cómo lo ven los usuarios móviles. Lo que queda fuera del recuadro no se vería.",
+WinMobileRotate = "Girar vista previa (horizontal / vertical)",
 CreateThemeHeader = "Crear Tema (%s)",
 ThemeNamePlaceholder = "Nombre del tema...",
 SavedThemes = "Temas guardados",
@@ -265,6 +268,9 @@ WinElemAnimDesc = "The elements of each tab appear one after another when it ope
 WinRecenter = "Center window",
 WinFullscreen = "Fullscreen",
 WinHeader = "Window settings",
+WinMobile = "Mobile mode (preview)",
+WinMobileDesc = "Shows a phone-sized screen area so you can see how mobile users see the UI. Anything outside the frame would not be visible on a phone.",
+WinMobileRotate = "Rotate preview (landscape / portrait)",
 CreateThemeHeader = "Create Theme (%s)",
 ThemeNamePlaceholder = "Theme name...",
 SavedThemes = "Saved themes",
@@ -7688,6 +7694,270 @@ LV.TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 end))
 
 -- ==========================================
+-- MOBILE OPEN BAR
+-- Touch users cannot press the hide key, so when the window is hidden a small pill slides down from the
+-- top edge of the screen. Tapping it opens the window again.
+-- Config: MobileBar = true/false (default: on for touch devices). Window:SetMobileBar(bool) changes it later.
+-- (It hides itself while a FloatingButton exists, because that button already does the same job.)
+-- ==========================================
+do
+	local mbWanted = Config.MobileBar
+	if mbWanted == nil then
+		mbWanted = UserInputService.TouchEnabled
+	end
+	LV.MobileBarEnabled = mbWanted == true
+	LV.HasFloatingButton = false
+
+	local BAR_W, BAR_H = 176, 30
+	local BASE_Y = 8
+	-- in mobile mode (PC preview) the bar hangs from the top edge of the phone frame instead of the screen
+	local function TopOffset(): number
+		if LV.MobileModeOn then
+			return math.max(0, (LV.ScreenGui.AbsoluteSize.Y - LV.MobileViewport.Y) / 2)
+		end
+		return 0
+	end
+
+	local Bar = Instance.new("TextButton")
+	Bar.Name = "ElGatoMobileOpenBar"
+	Bar.AnchorPoint = Vector2.new(0.5, 0)
+	Bar.Size = UDim2.fromOffset(BAR_W, BAR_H)
+	Bar.Position = UDim2.new(0.5, 0, 0, -(BAR_H + 14))
+	Bar.BackgroundColor3 = ThemeState.CardBg
+	Bar.BackgroundTransparency = 0.06
+	Bar.AutoButtonColor = false
+	Bar.Active = true
+	Bar.Text = ""
+	Bar.Visible = false
+	Bar.ZIndex = 960 -- above the mobile-preview dimming
+	Bar.Parent = LV.ScreenGui
+
+	local barCorner = Instance.new("UICorner")
+	barCorner.CornerRadius = UDim.new(1, 0)
+	barCorner.Parent = Bar
+
+	local barStroke = Instance.new("UIStroke")
+	barStroke.Color = ThemeState.AccentLine
+	barStroke.Thickness = 1.2
+	barStroke.Transparency = 0.35
+	barStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	barStroke.Parent = Bar
+
+	local barScale = Instance.new("UIScale")
+	barScale.Parent = Bar
+
+	-- accent dot on the left
+	local dot = Instance.new("Frame")
+	dot.Name = "Dot"
+	dot.AnchorPoint = Vector2.new(0, 0.5)
+	dot.Position = UDim2.new(0, 12, 0.5, 0)
+	dot.Size = UDim2.fromOffset(7, 7)
+	dot.BackgroundColor3 = ThemeState.AccentLine
+	dot.BorderSizePixel = 0
+	dot.ZIndex = 961
+	dot.Parent = Bar
+	local dotCorner = Instance.new("UICorner")
+	dotCorner.CornerRadius = UDim.new(1, 0)
+	dotCorner.Parent = dot
+
+	local barText = Instance.new("TextLabel")
+	barText.Name = "Label"
+	barText.BackgroundTransparency = 1
+	barText.AnchorPoint = Vector2.new(0, 0.5)
+	barText.Position = UDim2.new(0, 26, 0.5, 0)
+	barText.Size = UDim2.new(1, -62, 1, 0)
+	barText.Font = Enum.Font.GothamBold
+	barText.TextSize = 12
+	barText.TextXAlignment = Enum.TextXAlignment.Left
+	barText.TextTruncate = Enum.TextTruncate.AtEnd
+	barText.Text = LV.TitleText
+	barText.TextColor3 = ThemeState.TextColor
+	barText.ZIndex = 961
+	barText.Parent = Bar
+
+	-- chevron on the right (bobs down gently to say "pull / tap to open")
+	local chev = Instance.new("TextLabel")
+	chev.Name = "Chevron"
+	chev.BackgroundTransparency = 1
+	chev.AnchorPoint = Vector2.new(1, 0.5)
+	chev.Position = UDim2.new(1, -12, 0.5, 0)
+	chev.Size = UDim2.fromOffset(20, 20)
+	chev.Font = Enum.Font.GothamBold
+	chev.TextSize = 15
+	chev.Text = "v"
+	chev.TextColor3 = ThemeState.AccentLine
+	chev.ZIndex = 961
+	chev.Parent = Bar
+
+	local chevBob = TweenService:Create(
+		chev,
+		TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+		{ Position = UDim2.new(1, -12, 0.5, 3) }
+	)
+
+	local barToken = 0
+	local function ShouldShow(): boolean
+		return LV.MobileBarEnabled and LV.isHidden and not LV.HasFloatingButton
+	end
+
+	local function UpdateBar()
+		barToken += 1
+		local myToken = barToken
+		if ShouldShow() then
+			Bar.Visible = true
+			TweenService:Create(Bar, TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+				Position = UDim2.new(0.5, 0, 0, TopOffset() + BASE_Y),
+			}):Play()
+			chevBob:Play()
+		else
+			chevBob:Cancel()
+			chev.Position = UDim2.new(1, -12, 0.5, 0)
+			local t = TweenService:Create(Bar, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+				Position = UDim2.new(0.5, 0, 0, TopOffset() - (BAR_H + 14)),
+			})
+			t:Play()
+			t.Completed:Connect(function()
+				if myToken == barToken then
+					Bar.Visible = false
+				end
+			end)
+		end
+	end
+	LV.UpdateMobileBar = UpdateBar
+
+	table.insert(WindowVisibilityListeners, function()
+		UpdateBar()
+	end)
+
+	Bar.Activated:Connect(function()
+		TweenService:Create(barScale, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.94 }):Play()
+		task.delay(0.1, function()
+			SetWindowHidden(false)
+			TweenService:Create(barScale, TweenInfo.new(0.15), { Scale = 1 }):Play()
+		end)
+	end)
+
+	LV.BindTheme(function()
+		Bar.BackgroundColor3 = ThemeState.CardBg
+		barStroke.Color = ThemeState.AccentLine
+		dot.BackgroundColor3 = ThemeState.AccentLine
+		chev.TextColor3 = ThemeState.AccentLine
+		barText.TextColor3 = ThemeState.TextColor
+	end)
+
+	UpdateBar()
+end
+
+-- ==========================================
+-- MOBILE MODE (PC preview)
+-- Dims everything outside a phone-sized frame centered on the screen, so on PC you can see what a
+-- phone user would see (the real screen of a phone is that small). It also turns on the mobile open bar.
+-- Config: MobileMode = true | Window:SetMobileMode(true, Vector2.new(812, 375)) | Window:RotateMobilePreview()
+-- ==========================================
+do
+	LV.MobileModeOn = false
+	LV.MobileViewport = Vector2.new(812, 375) -- typical phone in landscape (width x height)
+	local barBeforeMode = LV.MobileBarEnabled
+
+	local Mask = Instance.new("Frame")
+	Mask.Name = "ElGatoMobilePreview"
+	Mask.BackgroundTransparency = 1
+	Mask.Size = UDim2.fromScale(1, 1)
+	Mask.ZIndex = 950
+	Mask.Visible = false
+	Mask.Parent = LV.ScreenGui
+
+	local function MakePart(name: string): Frame
+		local f = Instance.new("Frame")
+		f.Name = name
+		f.BackgroundColor3 = Color3.new(0, 0, 0)
+		f.BackgroundTransparency = 0.4
+		f.BorderSizePixel = 0
+		f.ZIndex = 950
+		f.Parent = Mask
+		return f
+	end
+	local topP, botP, leftP, rightP = MakePart("Top"), MakePart("Bottom"), MakePart("Left"), MakePart("Right")
+
+	local Screen = Instance.new("Frame")
+	Screen.Name = "PhoneScreen"
+	Screen.AnchorPoint = Vector2.new(0.5, 0.5)
+	Screen.Position = UDim2.fromScale(0.5, 0.5)
+	Screen.BackgroundTransparency = 1
+	Screen.ZIndex = 951
+	Screen.Parent = Mask
+	local screenCorner = Instance.new("UICorner")
+	screenCorner.CornerRadius = UDim.new(0, 18)
+	screenCorner.Parent = Screen
+	local screenStroke = Instance.new("UIStroke")
+	screenStroke.Color = ThemeState.AccentLine
+	screenStroke.Thickness = 2
+	screenStroke.Transparency = 0.2
+	screenStroke.Parent = Screen
+
+	local tag = Instance.new("TextLabel")
+	tag.Name = "Tag"
+	tag.BackgroundTransparency = 1
+	tag.AnchorPoint = Vector2.new(0, 1)
+	tag.Position = UDim2.new(0, 4, 0, -6)
+	tag.Size = UDim2.fromOffset(300, 16)
+	tag.Font = Enum.Font.GothamBold
+	tag.TextSize = 11
+	tag.TextXAlignment = Enum.TextXAlignment.Left
+	tag.TextColor3 = Color3.fromRGB(235, 235, 240)
+	tag.ZIndex = 952
+	tag.Parent = Screen
+
+	local function Layout()
+		local w, h = LV.MobileViewport.X, LV.MobileViewport.Y
+		topP.Position, topP.Size = UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0.5, -h / 2)
+		botP.Position, botP.Size = UDim2.new(0, 0, 0.5, h / 2), UDim2.new(1, 0, 0.5, -h / 2)
+		leftP.Position, leftP.Size = UDim2.new(0, 0, 0.5, -h / 2), UDim2.new(0.5, -w / 2, 0, h)
+		rightP.Position, rightP.Size = UDim2.new(0.5, w / 2, 0.5, -h / 2), UDim2.new(0.5, -w / 2, 0, h)
+		Screen.Size = UDim2.fromOffset(w, h)
+		tag.Text = string.format("MOBILE PREVIEW  %d x %d", w, h)
+	end
+
+	function LV.SetMobileMode(enabled: boolean, size: Vector2?)
+		if typeof(size) == "Vector2" and size.X > 100 and size.Y > 100 then
+			LV.MobileViewport = size
+		end
+		enabled = enabled == true
+		if enabled and not LV.MobileModeOn then
+			barBeforeMode = LV.MobileBarEnabled
+		end
+		LV.MobileModeOn = enabled
+		Layout()
+		Mask.Visible = enabled
+		LV.MobileBarEnabled = enabled and true or barBeforeMode
+		if LV.UpdateMobileBar then
+			LV.UpdateMobileBar()
+		end
+	end
+
+	function LV.RotateMobilePreview()
+		LV.MobileViewport = Vector2.new(LV.MobileViewport.Y, LV.MobileViewport.X)
+		Layout()
+		if LV.UpdateMobileBar then
+			LV.UpdateMobileBar()
+		end
+	end
+
+	LV.BindTheme(function()
+		screenStroke.Color = ThemeState.AccentLine
+	end)
+
+	LV.TrackConn(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(Layout))
+
+	if Config.MobileModeSize ~= nil and typeof(Config.MobileModeSize) == "Vector2" then
+		LV.MobileViewport = Config.MobileModeSize
+	end
+	if Config.MobileMode == true then
+		LV.SetMobileMode(true)
+	end
+end
+
+-- ==========================================
 -- MOVE / RESIZE WITH A MODAL WINDOW OPEN
 -- The dark backdrops (colorpicker, confirmation, popups) cover the top bar and the resize corner.
 -- Transparent "proxies" are created above the modal and only exist while a modal is visible.
@@ -8286,6 +8556,22 @@ end
 -- ==========================================
 local ActiveFloatingButton: any = nil
 
+function WindowFunctions:SetMobileMode(enabled: boolean, size: Vector2?)
+	LV.SetMobileMode(enabled, size)
+end
+
+function WindowFunctions:RotateMobilePreview()
+	LV.RotateMobilePreview()
+end
+
+-- Window:SetMobileBar(true/false): enables or disables the "tap to open" pill shown while the window is hidden
+function WindowFunctions:SetMobileBar(enabled: boolean)
+	LV.MobileBarEnabled = enabled == true
+	if LV.UpdateMobileBar then
+		LV.UpdateMobileBar()
+	end
+end
+
 function WindowFunctions:FloatingButton(FbConfig: any)
 	FbConfig = typeof(FbConfig) == "table" and FbConfig or {}
 	if ActiveFloatingButton then
@@ -8502,10 +8788,18 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 			Btn:Destroy()
 			if ActiveFloatingButton == api then
 				ActiveFloatingButton = nil
+				LV.HasFloatingButton = false
+				if LV.UpdateMobileBar then
+					LV.UpdateMobileBar()
+				end
 			end
 		end,
 	}
 	ActiveFloatingButton = api
+	LV.HasFloatingButton = true
+	if LV.UpdateMobileBar then
+		LV.UpdateMobileBar()
+	end
 	return api
 end
 
@@ -12227,6 +12521,24 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				ShowKeybind = false,
 				Callback = function(v)
 					Config.ElementAnimation = v == true
+				end,
+			})
+
+			windowSub:CreateToggle({
+				Name = Tr("WinMobile"),
+				Flag = "__Window_MobileMode",
+				Default = LV.MobileModeOn == true,
+				Description = Tr("WinMobileDesc"),
+				ShowKeybind = false,
+				Callback = function(v)
+					LV.SetMobileMode(v == true)
+				end,
+			})
+
+			windowSub:CreateButton({
+				Name = Tr("WinMobileRotate"),
+				Callback = function()
+					LV.RotateMobilePreview()
 				end,
 			})
 
