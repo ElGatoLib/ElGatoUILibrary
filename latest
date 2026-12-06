@@ -3206,7 +3206,7 @@ if true then
 			PlaceRect(cam, glassParts[3], planeOrigin, look, x1 - c, y0 + c, x1, y1 - c)
 
 			SetGlassTransparency(0.98)
-			dof.NearIntensity = visAmount
+			dof.NearIntensity = visAmount * visAmount * visAmount -- fades faster than the window, so no dark box lingers
 			if not dof.Enabled then
 				dof.Enabled = true
 			end
@@ -3268,8 +3268,10 @@ local VIS_MIN_SCALE = 0.92
 local VIS_RISE_PX = 10
 -- "Minimize" style: the window shrinks and flies toward the place where it can be reopened
 -- (FloatingButton, mobile bar or the "-" button) while it fades; opening reverses it with a small pop.
-LV.MIN_HIDE_INFO = TweenInfo.new(0.36, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
-LV.MIN_SHOW_INFO = TweenInfo.new(0.46, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+-- Hide uses a Back-In curve: the window first "inhales" (grows ~5%), then gets sucked toward the target
+-- accelerating, and only fades during the last stretch of the trip. Open reverses it with a soft settle.
+LV.MIN_HIDE_INFO = TweenInfo.new(0.48, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+LV.MIN_SHOW_INFO = TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 LV.visMinScale = VIS_MIN_SCALE
 LV.visPullX, LV.visPullY = 0, 0
 LV.hiddenByMinimize = false
@@ -3283,7 +3285,13 @@ local visOffX, visOffY = 0, 0 -- visual offset added to the position (center sca
 function LV.ApplyVisibilityVisual()
 	local scale = LV.visMinScale + (1 - LV.visMinScale) * visP
 	-- opacity reaches 100% a bit before the scale finishes: it looks crisper
-	local opacity = math.clamp(visP * (LV.visMinScale < 0.8 and 1.6 or 1.25), 0, 1)
+	local opacity
+	if LV.visMinScale < 0.8 then
+		-- minimize style: fully opaque for most of the trip, fades only near the target
+		opacity = math.clamp((visP - 0.08) * 2.0, 0, 1)
+	else
+		opacity = math.clamp(visP * 1.25, 0, 1)
+	end
 	LV.MainScale.Scale = scale
 	LV.MainFrame.GroupTransparency = 1 - (1 - LV.rawTransparency) * opacity
 	-- real (unscaled) size of the window, to keep the scaling centered
@@ -3370,9 +3378,9 @@ function LV.PlayWindowHideAnimation(viaMinimize: boolean?)
 	if viaMinimize then
 		local center = LV.MainFrame.AbsolutePosition + LV.MainFrame.AbsoluteSize / 2
 		local target = LV.GetMinimizeTarget()
-		LV.visMinScale = 0.35
-		LV.visPullX = (target.X - center.X) * 0.9
-		LV.visPullY = (target.Y - center.Y) * 0.9
+		LV.visMinScale = 0.2
+		LV.visPullX = target.X - center.X
+		LV.visPullY = target.Y - center.Y
 		LV.hiddenByMinimize = true
 		info = LV.MIN_HIDE_INFO
 	else
