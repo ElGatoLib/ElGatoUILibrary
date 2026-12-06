@@ -2761,11 +2761,13 @@ do
 	local envI = GetEnvTable()
 	envI.ElGatoLib_Counter = (tonumber(envI.ElGatoLib_Counter) or 0) + 1
 	LV.InstanceId = envI.ElGatoLib_Counter
-	envI.ElGatoLib_TopOrder = 100 + LV.InstanceId
+	-- always strictly above every existing window (no ties, so only ONE window can win a press)
+	envI.ElGatoLib_TopOrder = math.max(tonumber(envI.ElGatoLib_TopOrder) or 0, 99) + 1
+	LV.StartOrder = envI.ElGatoLib_TopOrder
 end
 LV.ScreenGui.Name = "ElGatoLibraryUI"
 LV.ScreenGui:SetAttribute("ElGatoInstance", LV.InstanceId)
-LV.ScreenGui.DisplayOrder = 100 + LV.InstanceId -- newer windows render above older ones
+LV.ScreenGui.DisplayOrder = LV.StartOrder -- newer windows render above older ones
 LV.ScreenGui.ResetOnSpawn = false
 LV.ScreenGui.IgnoreGuiInset = true
 LV.ScreenGui.Parent = ParentGui
