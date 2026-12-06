@@ -3266,6 +3266,13 @@ local SHOW_INFO = TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirecti
 LV.HIDE_INFO = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local VIS_MIN_SCALE = 0.92
 local VIS_RISE_PX = 10
+-- "Minimize" style: the window shrinks and flies toward the place where it can be reopened
+-- (FloatingButton, mobile bar or the "-" button) while it fades; opening reverses it with a small pop.
+LV.MIN_HIDE_INFO = TweenInfo.new(0.36, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
+LV.MIN_SHOW_INFO = TweenInfo.new(0.46, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+LV.visMinScale = VIS_MIN_SCALE
+LV.visPullX, LV.visPullY = 0, 0
+LV.hiddenByMinimize = false
 
 local visP = 0 -- current progress (0 hidden .. 1 shown)
 local visFrom, visTo, visStart = 0, 0, 0
@@ -3274,17 +3281,18 @@ local visOnDone: (() -> ())? = nil
 local visOffX, visOffY = 0, 0 -- visual offset added to the position (center scaling + rise)
 
 function LV.ApplyVisibilityVisual()
-	local scale = VIS_MIN_SCALE + (1 - VIS_MIN_SCALE) * visP
+	local scale = LV.visMinScale + (1 - LV.visMinScale) * visP
 	-- opacity reaches 100% a bit before the scale finishes: it looks crisper
-	local opacity = math.clamp(visP * 1.25, 0, 1)
+	local opacity = math.clamp(visP * (LV.visMinScale < 0.8 and 1.6 or 1.25), 0, 1)
 	LV.MainScale.Scale = scale
 	LV.MainFrame.GroupTransparency = 1 - (1 - LV.rawTransparency) * opacity
 	-- real (unscaled) size of the window, to keep the scaling centered
 	local abs = LV.MainFrame.AbsoluteSize
 	local w = abs.X / math.max(scale, 0.01)
 	local h = abs.Y / math.max(scale, 0.01)
-	visOffX = w * (1 - scale) * 0.5
-	visOffY = h * (1 - scale) * 0.5 + (1 - visP) * VIS_RISE_PX
+	local away = 1 - visP
+	visOffX = w * (1 - scale) * 0.5 + LV.visPullX * away
+	visOffY = h * (1 - scale) * 0.5 + away * VIS_RISE_PX + LV.visPullY * away
 	if createdBlurEffect then
 		createdBlurEffect.Size = 8 * opacity
 	end
@@ -3324,16 +3332,54 @@ function LV.PlayWindowOpenAnimation()
 		LV.ApplyVisibilityVisual()
 		LV.MainFrame.Visible = true
 	end
-	LV.StartVisibility(1, SHOW_INFO, nil)
+	if LV.hiddenByMinimize then
+		LV.hiddenByMinimize = false
+		LV.StartVisibility(1, LV.MIN_SHOW_INFO, function()
+			-- back to the normal style
+			LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
+		end)
+	else
+		LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
+		LV.StartVisibility(1, SHOW_INFO, nil)
+	end
 end
 
-function LV.PlayWindowHideAnimation()
+-- Where the minimized window flies to: FloatingButton > mobile bar (top center) > the "-" button itself
+function LV.GetMinimizeTarget(): Vector2
+	local fb = LV.FloatingBtnObj
+	if fb and fb.Parent and fb.Visible then
+		return fb.AbsolutePosition + fb.AbsoluteSize / 2
+	end
+	if LV.MobileBarEnabled then
+		return Vector2.new(LV.ScreenGui.AbsoluteSize.X / 2, 24)
+	end
+	local mb = LV.MinimizeBtn
+	if mb and mb.Parent then
+		return mb.AbsolutePosition + mb.AbsoluteSize / 2
+	end
+	return LV.MainFrame.AbsolutePosition + LV.MainFrame.AbsoluteSize / 2
+end
+
+function LV.PlayWindowHideAnimation(viaMinimize: boolean?)
 	LV.visibilityAnimToken += 1
 	local myToken = LV.visibilityAnimToken
 	if not LV.MainFrame.Visible then
 		return
 	end
-	LV.StartVisibility(0, LV.HIDE_INFO, function()
+	local info = LV.HIDE_INFO
+	if viaMinimize then
+		local center = LV.MainFrame.AbsolutePosition + LV.MainFrame.AbsoluteSize / 2
+		local target = LV.GetMinimizeTarget()
+		LV.visMinScale = 0.35
+		LV.visPullX = (target.X - center.X) * 0.9
+		LV.visPullY = (target.Y - center.Y) * 0.9
+		LV.hiddenByMinimize = true
+		info = LV.MIN_HIDE_INFO
+	else
+		LV.hiddenByMinimize = false
+		LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
+	end
+	LV.StartVisibility(0, info, function()
 		if myToken == LV.visibilityAnimToken and LV.isHidden then
 			LV.MainFrame.Visible = false
 		end
@@ -7596,7 +7642,7 @@ function LV.SyncSplitBarsAndBottomLine(winWidth: number?, animate: boolean)
 	end
 end
 
-local SetWindowHidden: (boolean) -> () -- defined below (forward declaration: it is used by RecenterWindowSmooth)
+local SetWindowHidden: (boolean, boolean?) -> () -- defined below (forward declaration: it is used by RecenterWindowSmooth)
 
 function LV.RecenterWindowSmooth()
 	local w = LV.MainFrame.Size.X.Offset
@@ -7648,14 +7694,14 @@ LV.expandedSize = LV.finalSize
 
 -- Hide / show the window (same logic for the hide/show key, the "-" button and the FloatingButton)
 local WindowVisibilityListeners: { (boolean) -> () } = {}
-function SetWindowHidden(hidden: boolean)
+function SetWindowHidden(hidden: boolean, viaMinimize: boolean?)
 	if LV.isHidden == hidden then
 		return
 	end
 	LV.isHidden = hidden
 	if LV.isHidden then
 		LV.SetSearchDropdownVisible(false)
-		LV.PlayWindowHideAnimation()
+		LV.PlayWindowHideAnimation(viaMinimize)
 	else
 		LV.PlayWindowOpenAnimation()
 	end
@@ -7676,7 +7722,7 @@ local function OnMinimizePressed()
 		return -- avoids a double trigger (Activated + MouseButton1Click fire together)
 	end
 	minimizeLastClick = now
-	SetWindowHidden(true)
+	SetWindowHidden(true, true)
 end
 LV.MinimizeBtn.Activated:Connect(OnMinimizePressed)
 LV.MinimizeBtn.MouseButton1Click:Connect(OnMinimizePressed)
@@ -8661,6 +8707,7 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 			Btn:Destroy()
 			if ActiveFloatingButton == api then
 				ActiveFloatingButton = nil
+				LV.FloatingBtnObj = nil
 				LV.HasFloatingButton = false
 				if LV.UpdateMobileBar then
 					LV.UpdateMobileBar()
@@ -8669,6 +8716,7 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 		end,
 	}
 	ActiveFloatingButton = api
+	LV.FloatingBtnObj = Btn
 	LV.HasFloatingButton = true
 	if LV.UpdateMobileBar then
 		LV.UpdateMobileBar()
