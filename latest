@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.91 (multi-instance)
+-- ELGATO UI LIBRARY - V4.92
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -154,6 +154,8 @@ UserCopied = "Copiado al portapapeles",
 UserCopyFailed = "Tu executor no permite copiar al portapapeles",
 UserReset = "Restablecer perfil",
 UserResetDone = "Perfil restablecido",
+UserCopiedInline = "¡Copiado!",
+UserResetInline = "¡Restablecido!",
 UserInfoTitle = "Información de la cuenta",
 UserInfoContent = "ID: %s\nAntigüedad: %s días\nExecutor: %s",
 ColorViewAll = "Ver todos los colores",
@@ -328,6 +330,8 @@ UserCopied = "Copied to clipboard",
 UserCopyFailed = "Your executor can't copy to the clipboard",
 UserReset = "Reset profile",
 UserResetDone = "Profile reset",
+UserCopiedInline = "Copied!",
+UserResetInline = "Reseted!",
 UserInfoTitle = "Account information",
 UserInfoContent = "ID: %s\nAge: %s days\nExecutor: %s",
 ColorViewAll = "View all personalizated colors",
@@ -11309,6 +11313,8 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local Options: { any } = type(DropConfig.Options) == "table" and DropConfig.Options or {}
 		local IsMulti = DropConfig.Multi == true
 		local IsSystemDropdown = DropConfig._IsSystemDropdown == true
+		-- Notify = false: no "Selected: ..." toast when choosing options (the change is already visible on the dropdown)
+		local NotifyOnSelect = DropConfig.Notify ~= false
 		local Callback = type(DropConfig.Callback) == "function" and DropConfig.Callback or function(_: any) end
 
 		local NoDefault = DropConfig.NoDefault == true
@@ -11566,7 +11572,8 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				end
 			end
 
-			if notifyUser and not IsSystemDropdown then
+			-- no toast when the selection ended up empty (it would only say the placeholder: "Select one...")
+			if notifyUser and NotifyOnSelect and not IsSystemDropdown and HasSelection() then
 				local summary = FormatSelectedHeader() -- shows the placeholder when nothing is selected
 				WindowFunctions:Notify({
 					Title = DropTitle,
@@ -13314,6 +13321,7 @@ if LV.showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 	local styleDropdown = ProfileFunctions:CreateDropdown({
 		Name = Tr("UserAvatarStyle"),
 		Flag = "__UserAvatarStyle",
+		Notify = false,
 		Options = styleOpts,
 		Default = styleOpts[1],
 		Callback = function(v)
@@ -13325,6 +13333,7 @@ if LV.showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 	local shapeDropdown = ProfileFunctions:CreateDropdown({
 		Name = Tr("UserAvatarShape"),
 		Flag = "__UserAvatarShape",
+		Notify = false,
 		Options = shapeOpts,
 		Default = shapeOpts[1],
 		Callback = function(v)
@@ -13335,32 +13344,71 @@ if LV.showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 
 	ProfileFunctions:CreateDivider()
 
-	local function CopyAndNotify(txt: string)
-		local okCopy = CopyToClipboardSafe(txt)
-		WindowFunctions:Notify({
-			Title = okCopy and Tr("UserCopied") or Tr("UserCopyFailed"),
-			Content = okCopy and txt or "",
-			Duration = 2.2,
-		})
+	-- Short status text on the right side of a button (instead of a notification): "Copied!" / "Reseted!"
+	local function FlashBeside(btn: any, text: string, isError: boolean?)
+		if typeof(btn) ~= "Instance" then
+			return
+		end
+		local old = btn:FindFirstChild("InlineStatus")
+		if old then
+			old:Destroy()
+		end
+		local lbl = Instance.new("TextLabel")
+		lbl.Name = "InlineStatus"
+		lbl.AnchorPoint = Vector2.new(1, 0.5)
+		lbl.Position = UDim2.new(1, -14, 0.5, 0)
+		lbl.Size = UDim2.new(0, 0, 0, 18)
+		lbl.AutomaticSize = Enum.AutomaticSize.X
+		lbl.BackgroundTransparency = 1
+		lbl.Text = text
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 12
+		lbl.TextColor3 = isError and Color3.fromRGB(238, 110, 116) or Color3.fromRGB(110, 220, 150)
+		lbl.TextTransparency = 1
+		lbl.Active = false
+		lbl.ZIndex = 10
+		lbl.Parent = btn
+		TweenService:Create(lbl, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TextTransparency = 0,
+		}):Play()
+		task.delay(1.4, function()
+			if lbl.Parent then
+				local out = TweenService:Create(lbl, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+					TextTransparency = 1,
+				})
+				out:Play()
+				out.Completed:Connect(function()
+					lbl:Destroy()
+				end)
+			end
+		end)
 	end
 
-	ProfileFunctions:CreateButton({
+	local function CopyAndFlash(btn: any, txt: string)
+		local okCopy = CopyToClipboardSafe(txt)
+		FlashBeside(btn, okCopy and Tr("UserCopiedInline") or Tr("ColorCopyFailed"), not okCopy)
+	end
+
+	local copyNameBtn: any = nil
+	copyNameBtn = ProfileFunctions:CreateButton({
 		Name = Tr("UserCopyName"),
 		Icon = "copy",
 		Callback = function()
-			CopyAndNotify(realName)
+			CopyAndFlash(copyNameBtn, realName)
 		end,
 	})
 
-	ProfileFunctions:CreateButton({
+	local copyIdBtn: any = nil
+	copyIdBtn = ProfileFunctions:CreateButton({
 		Name = Tr("UserCopyId"),
 		Icon = "copy",
 		Callback = function()
-			CopyAndNotify(tostring(realId))
+			CopyAndFlash(copyIdBtn, tostring(realId))
 		end,
 	})
 
-	ProfileFunctions:CreateButton({
+	local resetProfileBtn: any = nil
+	resetProfileBtn = ProfileFunctions:CreateButton({
 		Name = Tr("UserReset"),
 		Icon = "rotate-ccw",
 		Callback = function()
@@ -13374,10 +13422,9 @@ if LV.showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 			shapeDropdown.SetValue(shapeOpts[1], true)
 			state.Alias = ""
 			ApplyProfile()
-			WindowFunctions:Notify({ Title = Tr("UserResetDone"), Duration = 2 })
+			FlashBeside(resetProfileBtn, Tr("UserResetInline"))
 		end,
 	})
-
 	local infoBox = ProfileFunctions:CreateParagraph({
 		Title = Tr("UserInfoTitle"),
 		Content = InfoText(),
