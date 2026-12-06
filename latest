@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.95
+-- ELGATO UI LIBRARY - V4.96
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -1465,6 +1465,27 @@ do
 			end
 		end)
 	end
+end
+
+-- Global "ElGatoUI": lets you write ElGatoUI("rbxassetid://123") in any script without defining it yourself
+-- (e.g. Window:FloatingButton({ Image = ElGatoUI("rbxassetid://123") })). If the library table could not be made
+-- callable, a plain function with the same behavior is used instead.
+do
+	local okCall = pcall(function()
+		return (ElGatoLib :: any)("rbxassetid://0")
+	end)
+	local globalValue: any = ElGatoLib
+	if not okCall then
+		globalValue = setmetatable({}, {
+			__call = function(_, id: any)
+				return formatIcon(id)
+			end,
+			__index = ElGatoLib,
+		})
+	end
+	pcall(function()
+		GetEnvTable().ElGatoUI = globalValue
+	end)
 end
 
 local ImageKit: { [string]: any } = {}
@@ -8235,6 +8256,9 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 
 	local function SetImage(raw: any)
 		local direct = ImageKit.Normalize(raw)
+		if not direct and type(raw) == "string" and (raw:find("^rbxasset") or raw:find("^rbxthumb") or raw:find("^https?://")) then
+			direct = raw -- already a full image URL (e.g. what ElGatoUI(...) returns)
+		end
 		if direct then
 			Img.ImageColor3 = Color3.new(1, 1, 1)
 			Img.ImageRectSize = Vector2.zero
