@@ -3158,6 +3158,15 @@ if true then
 
 			-- 0 = window invisible, 1 = fully visible: the blur follows the fade instead of switching on abruptly
 			local visAmount = math.clamp((1 - LV.MainFrame.GroupTransparency) / math.max(0.05, 1 - LV.rawTransparency), 0, 1)
+			if LV.BlurSuppressed then
+				-- the depth-of-field blur is the most expensive thing on screen: it is switched off while the
+				-- minimize animation runs (no lag) and comes back when the window has settled
+				if dof.Enabled then
+					dof.Enabled = false
+				end
+				SetGlassTransparency(1)
+				return
+			end
 			local shouldShow = LV.EnableBlurUI and LV.ScreenGui.Enabled and LV.MainFrame.Visible and visAmount > 0.02
 			-- Vertical correction: if the ScreenGui is already offset from the viewport that offset is used;
 			-- otherwise Roblox's top bar inset is used (the blur used to come out shifted upward).
@@ -3275,6 +3284,8 @@ LV.MIN_SHOW_INFO = TweenInfo.new(0.55, Enum.EasingStyle.Quint, Enum.EasingDirect
 LV.visMinScale = VIS_MIN_SCALE
 LV.visPullX, LV.visPullY = 0, 0
 LV.hiddenByMinimize = false
+LV.visT = 0
+LV.BlurSuppressed = false
 
 local visP = 0 -- current progress (0 hidden .. 1 shown)
 local visFrom, visTo, visStart = 0, 0, 0
@@ -3287,17 +3298,26 @@ function LV.ApplyVisibilityVisual()
 	-- opacity reaches 100% a bit before the scale finishes: it looks crisper
 	local opacity
 	if LV.visMinScale < 0.8 then
-		-- minimize style: fully opaque for most of the trip, fades only near the target
-		opacity = math.clamp((visP - 0.08) * 2.0, 0, 1)
+		if visTo == 0 then
+			-- minimize: after the short "inhale" the window vanishes quickly and suddenly while it is sucked in
+			local f = math.clamp((LV.visT - 0.28) / 0.3, 0, 1)
+			opacity = 1 - f * f * (3 - 2 * f)
+		else
+			opacity = math.clamp(visP * 3, 0, 1)
+		end
 	else
 		opacity = math.clamp(visP * 1.25, 0, 1)
 	end
 	LV.MainScale.Scale = scale
 	LV.MainFrame.GroupTransparency = 1 - (1 - LV.rawTransparency) * opacity
 	-- real (unscaled) size of the window, to keep the scaling centered
-	local abs = LV.MainFrame.AbsoluteSize
-	local w = abs.X / math.max(scale, 0.01)
-	local h = abs.Y / math.max(scale, 0.01)
+	-- (measured once when the animation starts: reading AbsoluteSize every frame forces a layout pass = lag)
+	local w, h = LV.visW, LV.visH
+	if not w or not h then
+		local abs = LV.MainFrame.AbsoluteSize
+		w = abs.X / math.max(scale, 0.01)
+		h = abs.Y / math.max(scale, 0.01)
+	end
 	local away = 1 - visP
 	visOffX = w * (1 - scale) * 0.5 + LV.visPullX * away
 	visOffY = h * (1 - scale) * 0.5 + away * VIS_RISE_PX + LV.visPullY * away
@@ -3313,10 +3333,12 @@ function LV.StepVisibility()
 	end
 	local info = visInfo :: TweenInfo
 	local t = math.clamp((os.clock() - visStart) / info.Time, 0, 1)
+	LV.visT = t
 	visP = visFrom + (visTo - visFrom) * TweenService:GetValue(t, info.EasingStyle, info.EasingDirection)
 	LV.ApplyVisibilityVisual()
 	if t >= 1 then
 		visInfo = nil
+		LV.visW, LV.visH = nil, nil
 		local done = visOnDone
 		visOnDone = nil
 		if done then
@@ -3326,6 +3348,14 @@ function LV.StepVisibility()
 end
 
 function LV.StartVisibility(target: number, info: TweenInfo, onDone: (() -> ())?)
+	do
+		local sc = math.max(LV.MainScale.Scale, 0.01)
+		local a = LV.MainFrame.AbsoluteSize
+		if a.X > 4 and a.Y > 4 then
+			LV.visW, LV.visH = a.X / sc, a.Y / sc
+		end
+	end
+	LV.visT = 0
 	visFrom = visP
 	visTo = target
 	visStart = os.clock()
@@ -3345,8 +3375,10 @@ function LV.PlayWindowOpenAnimation()
 		LV.StartVisibility(1, LV.MIN_SHOW_INFO, function()
 			-- back to the normal style
 			LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
+			LV.BlurSuppressed = false
 		end)
 	else
+		LV.BlurSuppressed = false
 		LV.visMinScale, LV.visPullX, LV.visPullY = VIS_MIN_SCALE, 0, 0
 		LV.StartVisibility(1, SHOW_INFO, nil)
 	end
@@ -3382,6 +3414,7 @@ function LV.PlayWindowHideAnimation(viaMinimize: boolean?)
 		LV.visPullX = target.X - center.X
 		LV.visPullY = target.Y - center.Y
 		LV.hiddenByMinimize = true
+		LV.BlurSuppressed = true
 		info = LV.MIN_HIDE_INFO
 	else
 		LV.hiddenByMinimize = false
