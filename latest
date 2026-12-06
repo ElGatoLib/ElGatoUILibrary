@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.96
+-- ELGATO UI LIBRARY - V4.89
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -1465,27 +1465,6 @@ do
 			end
 		end)
 	end
-end
-
--- Global "ElGatoUI": lets you write ElGatoUI("rbxassetid://123") in any script without defining it yourself
--- (e.g. Window:FloatingButton({ Image = ElGatoUI("rbxassetid://123") })). If the library table could not be made
--- callable, a plain function with the same behavior is used instead.
-do
-	local okCall = pcall(function()
-		return (ElGatoLib :: any)("rbxassetid://0")
-	end)
-	local globalValue: any = ElGatoLib
-	if not okCall then
-		globalValue = setmetatable({}, {
-			__call = function(_, id: any)
-				return formatIcon(id)
-			end,
-			__index = ElGatoLib,
-		})
-	end
-	pcall(function()
-		GetEnvTable().ElGatoUI = globalValue
-	end)
 end
 
 local ImageKit: { [string]: any } = {}
@@ -8256,9 +8235,6 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 
 	local function SetImage(raw: any)
 		local direct = ImageKit.Normalize(raw)
-		if not direct and type(raw) == "string" and (raw:find("^rbxasset") or raw:find("^rbxthumb") or raw:find("^https?://")) then
-			direct = raw -- already a full image URL (e.g. what ElGatoUI(...) returns)
-		end
 		if direct then
 			Img.ImageColor3 = Color3.new(1, 1, 1)
 			Img.ImageRectSize = Vector2.zero
@@ -8281,13 +8257,7 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 			math.clamp(v.Y, MARGIN, math.max(MARGIN, s2.Y - SIZE - MARGIN))
 		)
 	end
-	-- Default position: just ABOVE the window, centered on it. The button is a child of the ScreenGui (not of
-	-- MainFrame), so it is independent: dragging the window does not move it and vice versa.
-	local winPos: UDim2 = softTargetPos
-	local winW = MainFrame.Size.X.Scale * scr.X + MainFrame.Size.X.Offset
-	local winX = winPos.X.Scale * scr.X + winPos.X.Offset
-	local winY = winPos.Y.Scale * scr.Y + winPos.Y.Offset
-	local startPos2 = Vector2.new(winX + (winW - SIZE) / 2, winY - SIZE - 12)
+	local startPos2 = Vector2.new(scr.X - SIZE - 16, scr.Y * 0.5)
 	if typeof(FbConfig.Position) == "UDim2" then
 		local p: UDim2 = FbConfig.Position
 		startPos2 = Vector2.new(p.X.Scale * scr.X + p.X.Offset, p.Y.Scale * scr.Y + p.Y.Offset)
