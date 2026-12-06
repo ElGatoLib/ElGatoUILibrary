@@ -1,5 +1,5 @@
 -- ==========================
--- ELGATO UI LIBRARY - V4.93
+-- ELGATO UI LIBRARY - V4.95
 -- ==========================
 
 local TweenService = game:GetService("TweenService")
@@ -7488,6 +7488,8 @@ local function SyncSplitBarsAndBottomLine(winWidth: number?, animate: boolean)
 	end
 end
 
+local SetWindowHidden: (boolean) -> () -- defined below (forward declaration: it is used by RecenterWindowSmooth)
+
 local function RecenterWindowSmooth()
 	local w = MainFrame.Size.X.Offset
 	local h = MainFrame.Size.Y.Offset
@@ -7538,7 +7540,7 @@ local expandedSize = finalSize
 
 -- Hide / show the window (same logic for the hide/show key, the "-" button and the FloatingButton)
 local WindowVisibilityListeners: { (boolean) -> () } = {}
-local function SetWindowHidden(hidden: boolean)
+function SetWindowHidden(hidden: boolean)
 	if isHidden == hidden then
 		return
 	end
@@ -7558,12 +7560,18 @@ local function ToggleWindowVisibility()
 end
 
 -- "-" button: hides the window exactly like the hide/show key (the FloatingButton or the key brings it back)
-MinimizeBtn.MouseButton1Click:Connect(function()
-	if IsBlockedByOverlay(MinimizeBtn) then
-		return
+-- Same as the key: always hides (it does not depend on overlays), and it also works with touch
+local minimizeLastClick = 0
+local function OnMinimizePressed()
+	local now = os.clock()
+	if now - minimizeLastClick < 0.15 then
+		return -- avoids a double trigger (Activated + MouseButton1Click fire together)
 	end
+	minimizeLastClick = now
 	SetWindowHidden(true)
-end)
+end
+MinimizeBtn.Activated:Connect(OnMinimizePressed)
+MinimizeBtn.MouseButton1Click:Connect(OnMinimizePressed)
 
 TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if not gameProcessed and not KeybindCaptureActive and input.KeyCode == ToggleKey then
@@ -8249,7 +8257,13 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 			math.clamp(v.Y, MARGIN, math.max(MARGIN, s2.Y - SIZE - MARGIN))
 		)
 	end
-	local startPos2 = Vector2.new(scr.X - SIZE - 16, scr.Y * 0.5)
+	-- Default position: just ABOVE the window, centered on it. The button is a child of the ScreenGui (not of
+	-- MainFrame), so it is independent: dragging the window does not move it and vice versa.
+	local winPos: UDim2 = softTargetPos
+	local winW = MainFrame.Size.X.Scale * scr.X + MainFrame.Size.X.Offset
+	local winX = winPos.X.Scale * scr.X + winPos.X.Offset
+	local winY = winPos.Y.Scale * scr.Y + winPos.Y.Offset
+	local startPos2 = Vector2.new(winX + (winW - SIZE) / 2, winY - SIZE - 12)
 	if typeof(FbConfig.Position) == "UDim2" then
 		local p: UDim2 = FbConfig.Position
 		startPos2 = Vector2.new(p.X.Scale * scr.X + p.X.Offset, p.Y.Scale * scr.Y + p.Y.Offset)
