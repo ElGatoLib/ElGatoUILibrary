@@ -2376,7 +2376,7 @@ end
 -- WORKSPACE PATHS (CONFIGS, THEMES, POPUPS)
 -- ==========================================
 function LV.GetBaseProjectPath(): string
-	return LV.LibraryFolderName .. "/" .. ConfigFolderPath
+	return LV.LibraryFolderName .. "/" .. LV.ConfigFolderPath
 end
 
 function LV.GetConfigsRootPath(): string
@@ -5957,7 +5957,7 @@ Title.Name = "WindowTitle"
 Title.Size = UDim2.new(0, 145, 0, hasPartner and 18 or 40)
 Title.Position = UDim2.new(0, iconOffset, 0, hasPartner and 4 or 0)
 Title.BackgroundTransparency = 1
-Title.Text = LV.AuthorText ~= "" and (LV.TitleText .. " • " .. AuthorText) or LV.TitleText
+Title.Text = LV.AuthorText ~= "" and (LV.TitleText .. " • " .. LV.AuthorText) or LV.TitleText
 Title.TextColor3 = ThemeState.TextColor
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 13
@@ -12170,7 +12170,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		if cfgSub then
 			cfgSub:CreateParagraph({
 				Title = Tr("CreateConfigHeader", LV.ExecutorInfo.RawName),
-				Content = "Path: " .. GetConfigsRootPath(),
+				Content = "Path: " .. LV.GetConfigsRootPath(),
 			})
 
 			-- Window hide/show key (saved inside each config as "WindowKeybind")
@@ -12366,7 +12366,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		if themesSub then
 			themesSub:CreateParagraph({
 				Title = Tr("CreateThemeHeader", LV.ExecutorInfo.RawName),
-				Content = "Path: " .. GetThemesRootPath(),
+				Content = "Path: " .. LV.GetThemesRootPath(),
 			})
 
 			local newThemeBox = themesSub:CreateTextBox({
