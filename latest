@@ -79,17 +79,6 @@ ErrorSaveConfig = "Error al guardar",
 ErrorLoadConfig = "Error al cargar",
 SubTabConfigs = "Configs.",
 SubTabThemes = "Themes",
-SubTabWindow = "Ventana",
-WinBlur = "Desenfoque de fondo (blur)",
-WinBlurDesc = "Efecto de vidrio esmerilado detrás de la ventana y las notificaciones.",
-WinTransparency = "Transparencia de la ventana (%)",
-WinGlow = "Brillo del cursor",
-WinGlowDesc = "Luz que sigue al mouse sobre los elementos clickeables.",
-WinElemAnim = "Animación de elementos",
-WinElemAnimDesc = "Los elementos de cada tab aparecen uno tras otro al abrirlo.",
-WinRecenter = "Centrar ventana",
-WinFullscreen = "Pantalla completa",
-WinHeader = "Configuración de la ventana",
 CreateThemeHeader = "Crear Tema (%s)",
 ThemeNamePlaceholder = "Nombre del tema...",
 SavedThemes = "Temas guardados",
@@ -253,17 +242,6 @@ ErrorSaveConfig = "Error saving config",
 ErrorLoadConfig = "Error loading config",
 SubTabConfigs = "Configs.",
 SubTabThemes = "Themes",
-SubTabWindow = "Window",
-WinBlur = "Background blur",
-WinBlurDesc = "Frosted glass effect behind the window and notifications.",
-WinTransparency = "Window transparency (%)",
-WinGlow = "Cursor glow",
-WinGlowDesc = "Light that follows the mouse over clickable elements.",
-WinElemAnim = "Element animation",
-WinElemAnimDesc = "The elements of each tab appear one after another when it opens.",
-WinRecenter = "Center window",
-WinFullscreen = "Fullscreen",
-WinHeader = "Window settings",
 CreateThemeHeader = "Create Theme (%s)",
 ThemeNamePlaceholder = "Theme name...",
 SavedThemes = "Saved themes",
@@ -2870,6 +2848,9 @@ do
 	end
 
 	AttachCursorGlow = function(clickable: GuiObject, target: GuiObject)
+		if not EnableCursorGlow then
+			return
+		end
 		local rec: GlowRecord = {
 			clickable = clickable,
 			target = target,
@@ -2880,7 +2861,7 @@ do
 		}
 
 		clickable.MouseEnter:Connect(function()
-			if not EnableCursorGlow or IsBlockedByOverlay(clickable) then
+			if IsBlockedByOverlay(clickable) then
 				return
 			end
 			-- does not apply to very small elements (switches, swatches, thin bars)
@@ -3018,7 +2999,7 @@ MainStroke.Transparency = IsTransparentFrostMode and 0.14 or 0.22
 MainStroke.Parent = MainFrame
 
 local BlurSheenLayer: Frame? = nil
-if true then -- always built: the blur can be turned on/off live from the Window sub-tab
+if EnableBlurUI then
 	local sheen = Instance.new("Frame")
 	sheen.Name = "FrostSheenLayer"
 	sheen.Size = UDim2.new(1, 0, 1, 0)
@@ -3026,7 +3007,6 @@ if true then -- always built: the blur can be turned on/off live from the Window
 	sheen.BackgroundTransparency = 0.95
 	sheen.BorderSizePixel = 0
 	sheen.ZIndex = 1
-	sheen.Visible = EnableBlurUI
 	sheen.Parent = MainFrame
 	local sCorner = Instance.new("UICorner")
 	sCorner.CornerRadius = UDim.new(0, MainCornerRadius)
@@ -3057,7 +3037,7 @@ end)
 -- BLUR UI: frosted glass behind the MainFrame
 -- (glass parts attached to the camera + DepthOfField; only blurs the window area)
 -- ==========================================
-if true then
+if EnableBlurUI then
 	pcall(function()
 		local glassFolder = Instance.new("Folder")
 		glassFolder.Name = "ElGatoUIBlurGlass"
@@ -3125,7 +3105,7 @@ if true then
 
 			-- 0 = window invisible, 1 = fully visible: the blur follows the fade instead of switching on abruptly
 			local visAmount = math.clamp((1 - MainFrame.GroupTransparency) / math.max(0.05, 1 - rawTransparency), 0, 1)
-			local shouldShow = EnableBlurUI and ScreenGui.Enabled and MainFrame.Visible and visAmount > 0.02
+			local shouldShow = ScreenGui.Enabled and MainFrame.Visible and visAmount > 0.02
 			-- Vertical correction: if the ScreenGui is already offset from the viewport that offset is used;
 			-- otherwise Roblox's top bar inset is used (the blur used to come out shifted upward).
 			local originOff = GetGuiOriginOffset()
@@ -7494,7 +7474,8 @@ local function RecenterWindowSmooth()
 	local targetCenterPos = resizingState.fullscreen and UDim2.new(0, 0, 0, 0)
 		or UDim2.new(0.5, -(w / 2), 0.5, -(h / 2) + verticalOffsetPx)
 	if isHidden then
-		SetWindowHidden(false)
+		isHidden = false
+		PlayWindowOpenAnimation()
 	else
 		MainFrame.Visible = true
 	end
@@ -7536,38 +7517,32 @@ end)
 local isMinimized = false
 local expandedSize = finalSize
 
--- Hide / show the window (same logic for the hide/show key, the "-" button and the FloatingButton)
-local WindowVisibilityListeners: { (boolean) -> () } = {}
-local function SetWindowHidden(hidden: boolean)
-	if isHidden == hidden then
-		return
-	end
-	isHidden = hidden
-	if isHidden then
-		SetSearchDropdownVisible(false)
-		PlayWindowHideAnimation()
-	else
-		PlayWindowOpenAnimation()
-	end
-	for _, fn in ipairs(WindowVisibilityListeners) do
-		task.spawn(fn, isHidden)
-	end
-end
-local function ToggleWindowVisibility()
-	SetWindowHidden(not isHidden)
-end
-
--- "-" button: hides the window exactly like the hide/show key (the FloatingButton or the key brings it back)
 MinimizeBtn.MouseButton1Click:Connect(function()
-	if IsBlockedByOverlay(MinimizeBtn) then
-		return
+	isMinimized = not isMinimized
+	if isMinimized then
+		expandedSize = MainFrame.Size
+		BodyContainer.Visible = false
+		SetSearchDropdownVisible(false)
+		TweenService:Create(MainFrame, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+			Size = UDim2.new(0, MainFrame.Size.X.Offset, 0, 52),
+		}):Play()
+	else
+		BodyContainer.Visible = true
+		TweenService:Create(MainFrame, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+			Size = expandedSize,
+		}):Play()
 	end
-	SetWindowHidden(true)
 end)
 
 TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if not gameProcessed and not KeybindCaptureActive and input.KeyCode == ToggleKey then
-		ToggleWindowVisibility()
+		isHidden = not isHidden
+		if isHidden then
+			SetSearchDropdownVisible(false)
+			PlayWindowHideAnimation()
+		else
+			PlayWindowOpenAnimation()
+		end
 	end
 end))
 
@@ -8162,228 +8137,6 @@ do
 	end
 end
 
--- ==========================================
--- FLOATING BUTTON (hide / show the window; recommended for mobile, also works on PC)
--- Window:FloatingButton({ Image = ElGatoUI("rbxassetid://ID"), Size = 52, Position = UDim2, Visible = true })
--- Drag it anywhere on the screen (SoftDrag); a short tap / click hides or shows the window.
--- Returns { Show, Hide, Toggle, SetImage, Destroy, Button }.
--- ==========================================
-local ActiveFloatingButton: any = nil
-
-function WindowFunctions:FloatingButton(FbConfig: any)
-	FbConfig = typeof(FbConfig) == "table" and FbConfig or {}
-	if ActiveFloatingButton then
-		ActiveFloatingButton.Destroy()
-	end
-
-	local SIZE = math.clamp(tonumber(FbConfig.Size) or 52, 36, 96)
-	local MARGIN = 8
-	local DRAG_THRESHOLD = 6
-	local fbConns: { RBXScriptConnection } = {}
-	local function Track(c: RBXScriptConnection)
-		fbConns[#fbConns + 1] = c
-		TrackConn(c)
-	end
-
-	local Btn = Instance.new("TextButton")
-	Btn.Name = "ElGatoFloatingButton"
-	Btn.AnchorPoint = Vector2.new(0, 0)
-	Btn.Size = UDim2.fromOffset(SIZE, SIZE)
-	Btn.BackgroundColor3 = ThemeState.CardBg
-	Btn.BackgroundTransparency = 0.12
-	Btn.Text = ""
-	Btn.AutoButtonColor = false
-	Btn.Active = true
-	Btn.Visible = FbConfig.Visible ~= false
-	Btn.ZIndex = 900
-	Btn.Parent = ScreenGui
-
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, math.floor(SIZE * 0.3)) -- noticeable but not too round
-	corner.Parent = Btn
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = ThemeState.AccentLine
-	stroke.Thickness = 1.2
-	stroke.Transparency = 0.45
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = Btn
-
-	local scale = Instance.new("UIScale")
-	scale.Parent = Btn
-
-	local Img = Instance.new("ImageLabel")
-	Img.AnchorPoint = Vector2.new(0.5, 0.5)
-	Img.Position = UDim2.fromScale(0.5, 0.5)
-	Img.Size = UDim2.fromScale(0.62, 0.62)
-	Img.BackgroundTransparency = 1
-	Img.ScaleType = Enum.ScaleType.Fit
-	Img.ZIndex = 901
-	Img.Parent = Btn
-
-	local imgCorner = Instance.new("UICorner")
-	imgCorner.CornerRadius = UDim.new(0, math.floor(SIZE * 0.2))
-	imgCorner.Parent = Img
-
-	local function SetImage(raw: any)
-		local direct = ImageKit.Normalize(raw)
-		if direct then
-			Img.ImageColor3 = Color3.new(1, 1, 1)
-			Img.ImageRectSize = Vector2.zero
-			Img.ImageRectOffset = Vector2.zero
-			Img.Image = direct
-		else
-			-- no valid image: default icon from the icon pack, tinted with the theme
-			Img.ImageColor3 = ThemeState.IconColor
-			ApplyIconToImageLabel(Img, (raw ~= nil and raw ~= "") and raw or "eye", "lucide")
-		end
-	end
-	SetImage(FbConfig.Image)
-
-	-- Start position (pixels): bottom-right area by default
-	local scr = ScreenGui.AbsoluteSize
-	local function ClampPos(v: Vector2): Vector2
-		local s2 = ScreenGui.AbsoluteSize
-		return Vector2.new(
-			math.clamp(v.X, MARGIN, math.max(MARGIN, s2.X - SIZE - MARGIN)),
-			math.clamp(v.Y, MARGIN, math.max(MARGIN, s2.Y - SIZE - MARGIN))
-		)
-	end
-	local startPos2 = Vector2.new(scr.X - SIZE - 16, scr.Y * 0.5)
-	if typeof(FbConfig.Position) == "UDim2" then
-		local p: UDim2 = FbConfig.Position
-		startPos2 = Vector2.new(p.X.Scale * scr.X + p.X.Offset, p.Y.Scale * scr.Y + p.Y.Offset)
-	end
-	local curPos = ClampPos(startPos2)
-	local targetPos = curPos
-	Btn.Position = UDim2.fromOffset(curPos.X, curPos.Y)
-
-	-- SoftDrag: smooth follow toward the target
-	Track(RunService.RenderStepped:Connect(function(dt)
-		if not Btn.Parent then
-			return
-		end
-		local k = math.clamp(1 - math.exp(-18 * dt), 0, 1)
-		curPos = curPos:Lerp(targetPos, k)
-		if (curPos - targetPos).Magnitude < 0.05 then
-			curPos = targetPos
-		end
-		Btn.Position = UDim2.fromOffset(math.floor(curPos.X + 0.5), math.floor(curPos.Y + 0.5))
-	end))
-	Track(ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		targetPos = ClampPos(targetPos)
-	end))
-
-	-- Hover / press animation (same feel as the other clickable things)
-	local HOVER = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-	local hovering, pressing, dragging = false, false, false
-	local function Refresh()
-		local bg = hovering and BrightenColor(ThemeState.CardBg, 0.12) or ThemeState.CardBg
-		TweenService:Create(Btn, HOVER, {
-			BackgroundColor3 = bg,
-			BackgroundTransparency = hovering and 0.02 or 0.12,
-		}):Play()
-		TweenService:Create(stroke, HOVER, { Transparency = (hovering or pressing) and 0.1 or 0.45 }):Play()
-		TweenService:Create(scale, HOVER, { Scale = pressing and 0.92 or (hovering and 1.05 or 1) }):Play()
-	end
-	Btn.MouseEnter:Connect(function()
-		hovering = true
-		Refresh()
-	end)
-	Btn.MouseLeave:Connect(function()
-		hovering = false
-		Refresh()
-	end)
-
-	-- Drag vs tap
-	local activeInput: InputObject? = nil
-	local pressStart = Vector3.zero
-	local startTarget = targetPos
-	Btn.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			activeInput = input
-			pressStart = input.Position
-			startTarget = targetPos
-			pressing = true
-			dragging = false
-			Refresh()
-		end
-	end)
-	Track(UserInputService.InputChanged:Connect(function(input)
-		if not pressing then
-			return
-		end
-		local isMove = input.UserInputType == Enum.UserInputType.MouseMovement
-			or (input.UserInputType == Enum.UserInputType.Touch and input == activeInput)
-		if not isMove then
-			return
-		end
-		local d = input.Position - pressStart
-		if not dragging and Vector2.new(d.X, d.Y).Magnitude >= DRAG_THRESHOLD then
-			dragging = true
-		end
-		if dragging then
-			targetPos = ClampPos(startTarget + Vector2.new(d.X, d.Y))
-		end
-	end))
-	Track(UserInputService.InputEnded:Connect(function(input)
-		if not pressing then
-			return
-		end
-		if input == activeInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			pressing = false
-			local wasDrag = dragging
-			dragging = false
-			activeInput = nil
-			Refresh()
-			if not wasDrag then
-				ToggleWindowVisibility()
-			end
-		end
-	end))
-
-	-- Slight transparency while the window is visible, full while hidden (so it stands out)
-	local function OnVisibility(hidden: boolean)
-		TweenService:Create(Img, HOVER, { ImageTransparency = hidden and 0 or 0.25 }):Play()
-	end
-	WindowVisibilityListeners[#WindowVisibilityListeners + 1] = OnVisibility
-	OnVisibility(isHidden)
-
-	BindTheme(function()
-		Btn.BackgroundColor3 = ThemeState.CardBg
-		stroke.Color = ThemeState.AccentLine
-	end)
-
-	local api: any
-	api = {
-		Button = Btn,
-		Show = function()
-			Btn.Visible = true
-		end,
-		Hide = function()
-			Btn.Visible = false
-		end,
-		Toggle = function()
-			Btn.Visible = not Btn.Visible
-		end,
-		SetImage = SetImage,
-		Destroy = function()
-			for _, c in ipairs(fbConns) do
-				pcall(function()
-					c:Disconnect()
-				end)
-			end
-			table.clear(fbConns)
-			Btn:Destroy()
-			if ActiveFloatingButton == api then
-				ActiveFloatingButton = nil
-			end
-		end,
-	}
-	ActiveFloatingButton = api
-	return api
-end
-
 local HasActiveTab = false
 local AllTabEntries: { any } = {}
 local KeybindCallbacks: { [Enum.KeyCode]: () -> () } = {}
@@ -8430,7 +8183,7 @@ WindowFunctions.SetToggleKey = WindowFunctions.SetWindowKeybind
 -- It lives in a do-block and keeps its API in WindowFunctions._NotifBlur so it does not use CreateWindow's locals.
 -- ==========================================
 do
-	if true then
+	if EnableBlurUI then
 		local NOTIF_BLUR_INSET = 0 -- px the blur is inset from the edge (0 = reaches exactly the line)
 		local NOTIF_BLUR_CORNER = 0.7 -- how much of the card's radius is left without blur at the corners
 		local NOTIF_SHOWN_TRANSPARENCY = 0.08 -- GroupTransparency of the already visible card (same value Notify uses)
@@ -8678,7 +8431,7 @@ function WindowFunctions:Notify(NotifConfig: any)
 	card.Parent = NotifHolder
 
 	-- Blur UI: frosted glass behind the whole card (Window:Notify({ Blur = false }) to remove it)
-	if EnableBlurUI and NotifConfig.Blur ~= false and WindowFunctions._NotifBlur then
+	if NotifConfig.Blur ~= false and WindowFunctions._NotifBlur then
 		pcall(WindowFunctions._NotifBlur.Attach, card)
 	end
 
@@ -12039,86 +11792,11 @@ local function BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject
 	if string.lower(TabName) == "config" or string.lower(TabName) == "configs" then
 		local subTabs = TabFunctions:CreateMultiTabs({
 			Name = "ConfigSubTabs",
-			Tabs = { Tr("SubTabConfigs"), Tr("SubTabThemes"), Tr("SubTabWindow") },
+			Tabs = { Tr("SubTabConfigs"), Tr("SubTabThemes") },
 		})
 
 		local cfgSub = subTabs[Tr("SubTabConfigs")]
 		local themesSub = subTabs[Tr("SubTabThemes")]
-		local windowSub = subTabs[Tr("SubTabWindow")]
-
-		-- ==========================================
-		-- WINDOW SUB-TAB: window settings (all of them are saved in the selected config)
-		-- ==========================================
-		if windowSub then
-			windowSub:CreateToggle({
-				Name = Tr("WinBlur"),
-				Flag = "__Window_Blur",
-				Default = EnableBlurUI,
-				Description = Tr("WinBlurDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					EnableBlurUI = v == true
-					if BlurSheenLayer then
-						BlurSheenLayer.Visible = EnableBlurUI
-					end
-				end,
-			})
-
-			windowSub:CreateSlider({
-				Name = Tr("WinTransparency"),
-				Flag = "__Window_Transparency",
-				Min = 0,
-				Max = 80,
-				Default = math.floor(rawTransparency * 100 + 0.5),
-				Callback = function(v)
-					rawTransparency = math.clamp((tonumber(v) or 0) / 100, 0, 0.8)
-					IsTransparentFrostMode = rawTransparency > 0.02
-					panelTransp = math.clamp(rawTransparency * 0.65, 0, 0.75)
-					cardTransp = math.clamp(rawTransparency * 0.72, 0, 0.8)
-					MainStroke.Transparency = IsTransparentFrostMode and 0.14 or 0.22
-					if not isHidden and MainFrame.Visible then
-						ApplyVisibilityVisual()
-					end
-					BroadcastThemeUpdate() -- repaints what depends on the panel transparency and the bg image
-				end,
-			})
-
-			windowSub:CreateToggle({
-				Name = Tr("WinGlow"),
-				Flag = "__Window_CursorGlow",
-				Default = EnableCursorGlow,
-				Description = Tr("WinGlowDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					EnableCursorGlow = v == true
-				end,
-			})
-
-			windowSub:CreateToggle({
-				Name = Tr("WinElemAnim"),
-				Flag = "__Window_ElementAnimation",
-				Default = Config.ElementAnimation ~= false,
-				Description = Tr("WinElemAnimDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					Config.ElementAnimation = v == true
-				end,
-			})
-
-			windowSub:CreateButton({
-				Name = Tr("WinFullscreen"),
-				Callback = function()
-					WindowFunctions:ToggleFullscreen()
-				end,
-			})
-
-			windowSub:CreateButton({
-				Name = Tr("WinRecenter"),
-				Callback = function()
-					RecenterWindowSmooth()
-				end,
-			})
-		end
 
 		if cfgSub then
 			cfgSub:CreateParagraph({
