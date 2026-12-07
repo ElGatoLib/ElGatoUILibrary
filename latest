@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V4.92
+-- ELGATO UI LIBRARY - V4.93
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -12654,9 +12654,10 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 	LV.AttachElementsAPI(TabFunctions, TabPage, SelectThisTab)
 
 	-- ==========================================
-	-- CONFIG TAB (CONFIGS. AND THEMES)
+	-- FULL SETTINGS TAB (CONFIGS, THEMES AND WINDOW)
+	-- Only built by Window:CreateFullSettingsTab() (a tab that is just named "Config" is a normal tab now)
 	-- ==========================================
-	if string.lower(TabName) == "config" or string.lower(TabName) == "configs" then
+	if type(TabConfigOrName) == "table" and TabConfigOrName._FullSettings == true then
 		local subTabs = TabFunctions:CreateMultiTabs({
 			Name = "ConfigSubTabs",
 			Tabs = { Tr("SubTabConfigs"), Tr("SubTabThemes"), Tr("SubTabWindow") },
@@ -13809,6 +13810,18 @@ function WindowFunctions:CreateTab(TabConfigOrName: any)
 	return LV.BuildTabIntoParent(TabConfigOrName, LV.TabSidebar)
 end
 
+-- Window:CreateFullSettingsTab() creates the whole settings tab by itself: Configs, Themes and Window sub-tabs.
+-- Optional: Window:CreateFullSettingsTab({ Name = "Config", Icon = "settings" })
+-- Also available inside a tab group: Group:CreateFullSettingsTab(...)
+function WindowFunctions:CreateFullSettingsTab(FsConfig: any)
+	FsConfig = typeof(FsConfig) == "table" and FsConfig or {}
+	return LV.BuildTabIntoParent({
+		Name = tostring(FsConfig.Name or "Config"),
+		Icon = FsConfig.Icon or "settings",
+		_FullSettings = true,
+	}, LV.TabSidebar)
+end
+
 function WindowFunctions:CreateTabSection(SecConfig: any)
 	SecConfig = typeof(SecConfig) == "table" and SecConfig or {}
 	local secName = tostring(SecConfig.Name or Tr("SectionDefault"))
@@ -13990,6 +14003,14 @@ function WindowFunctions:CreateTabSection(SecConfig: any)
 	return {
 		CreateTab = function(_, tabCfg: any)
 			return LV.BuildTabIntoParent(tabCfg, tabsHolder)
+		end,
+		CreateFullSettingsTab = function(_, fsCfg: any)
+			fsCfg = typeof(fsCfg) == "table" and fsCfg or {}
+			return LV.BuildTabIntoParent({
+				Name = tostring(fsCfg.Name or "Config"),
+				Icon = fsCfg.Icon or "settings",
+				_FullSettings = true,
+			}, tabsHolder)
 		end,
 		-- Group:CreateTabs({ Tab1 = CreateTab({ Name = "Tab1", Icon = "star" }), ... })
 		-- Returns a table: result.Tab1, result.Tab2 ... (also result[1], result[2] ... in creation order).
