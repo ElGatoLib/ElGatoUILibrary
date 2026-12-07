@@ -3232,68 +3232,19 @@ LV.MainCorner.Name = "CornerUI"
 LV.MainCorner.CornerRadius = UDim.new(0, MainCornerRadius)
 LV.MainCorner.Parent = LV.MainFrame
 
--- REALISTIC WINDOW SHADOW
--- MainFrame is a CanvasGroup, which clips everything outside its bounds, so the shadow lives OUTSIDE it as a
--- sibling that mirrors its position / size / scale every frame (see the render loop below).
--- Three layers, like a real light from above: a wide soft ambient glow, a medium shadow that falls downward
--- (the "key" shadow, it also shifts a little opposite to the cursor), and a tight contact shadow at the edge.
-LV.ShadowHolder = Instance.new("Frame")
-LV.ShadowHolder.Name = "WindowShadowHolder"
-LV.ShadowHolder.BackgroundTransparency = 1
-LV.ShadowHolder.BorderSizePixel = 0
-LV.ShadowHolder.Size = LV.MainFrame.Size
-LV.ShadowHolder.Position = LV.MainFrame.Position
-LV.ShadowHolder.ZIndex = 0
-LV.ShadowHolder.Active = false
-LV.ShadowHolder.Parent = LV.ScreenGui
-
-LV.ShadowScale = Instance.new("UIScale")
-LV.ShadowScale.Scale = LV.MainScale.Scale
-LV.ShadowScale.Parent = LV.ShadowHolder
-
-LV.ShadowLayers = {}
-local function MakeShadowLayer(name: string, spread: number, offsetY: number, baseTransp: number): ImageLabel
-	local l = Instance.new("ImageLabel")
-	l.Name = name
-	l.AnchorPoint = Vector2.new(0.5, 0.5)
-	l.Position = UDim2.new(0.5, 0, 0.5, offsetY)
-	l.Size = UDim2.new(1, spread * 2, 1, spread * 2)
-	l.BackgroundTransparency = 1
-	l.Image = "rbxassetid://6014261993"
-	l.ImageColor3 = Color3.fromRGB(0, 0, 0)
-	l.ImageTransparency = 1
-	l.ScaleType = Enum.ScaleType.Slice
-	l.SliceCenter = Rect.new(49, 49, 450, 450)
-	l.ZIndex = 0
-	l.Active = false
-	l.Parent = LV.ShadowHolder
-	LV.ShadowLayers[#LV.ShadowLayers + 1] = { Label = l, Base = baseTransp }
-	return l
-end
-MakeShadowLayer("Ambient", 46, 10, 0.84)
-LV.OuterShadow = MakeShadowLayer("Key", 24, 14, 0.62) -- the parallax moves this one
-MakeShadowLayer("Contact", 7, 3, 0.52)
-LV.ShadowVis = -1
-
--- Called every frame after the window position is set
-function LV.SyncShadow()
-	local holder = LV.ShadowHolder
-	holder.Position = LV.MainFrame.Position
-	holder.Size = LV.MainFrame.Size
-	LV.ShadowScale.Scale = LV.MainScale.Scale
-	local shown = LV.MainFrame.Visible and not LV.resizingState.fullscreen
-	local vis = 0
-	if shown then
-		vis = math.clamp((1 - LV.MainFrame.GroupTransparency) / math.max(0.05, 1 - LV.rawTransparency), 0, 1)
-	end
-	holder.Visible = vis > 0.005
-	if math.abs(vis - LV.ShadowVis) > 0.004 then
-		LV.ShadowVis = vis
-		for _, e in ipairs(LV.ShadowLayers) do
-			e.Label.ImageTransparency = 1 - (1 - e.Base) * vis
-		end
-	end
-end
+LV.OuterShadow = Instance.new("ImageLabel")
+LV.OuterShadow.Name = "WindowDropShadow"
+LV.OuterShadow.AnchorPoint = Vector2.new(0.5, 0.5)
+LV.OuterShadow.Position = UDim2.new(0.5, 0, 0.5, 4)
+LV.OuterShadow.Size = UDim2.new(1, 44, 1, 44)
+LV.OuterShadow.BackgroundTransparency = 1
+LV.OuterShadow.Image = "rbxassetid://6014261993"
+LV.OuterShadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+LV.OuterShadow.ImageTransparency = 0.38
+LV.OuterShadow.ScaleType = Enum.ScaleType.Slice
+LV.OuterShadow.SliceCenter = Rect.new(49, 49, 450, 450)
+LV.OuterShadow.ZIndex = 0
+LV.OuterShadow.Parent = LV.MainFrame
 
 LV.MainStroke = Instance.new("UIStroke")
 LV.MainStroke.Color = Color3.fromRGB(130, 134, 150)
@@ -7070,7 +7021,6 @@ LV.TrackConn(RunService.RenderStepped:Connect(function(dt)
 		softCurPos.Y.Scale,
 		softCurPos.Y.Offset + visOffY
 	)
-	LV.SyncShadow()
 end))
 
 LV.showUserCard = type(UserConfig) == "table" and UserConfig.Enabled == true
@@ -7345,7 +7295,7 @@ if Config["3DMovement"] == true then
 			end
 
 			-- shadow in the opposite direction (it stays "behind" the window)
-			LV.OuterShadow.Position = UDim2.new(0.5, -curX * 9 * k, 0.5, 14 - curY * 9 * k)
+			LV.OuterShadow.Position = UDim2.new(0.5, -curX * 8 * k, 0.5, 4 - curY * 8 * k)
 
 			-- light that follows the cursor
 			bandH.Position = UDim2.new(0.5 + curX * 0.4 - 0.35, 0, 0, 0)
