@@ -2873,6 +2873,10 @@ function LV.IsBlockedByOverlay(guiObj: GuiObject?): boolean
 	if not guiObj then
 		return false
 	end
+	-- another window on top of this one covers the cursor: this window's elements must not react
+	if LV.IsCoveredAt and LV.IsCoveredAt(UserInputService:GetMouseLocation()) then
+		return true
+	end
 	if PickerBackdrop and PickerBackdrop.Visible then
 		if not guiObj:IsDescendantOf(PickerBackdrop) then
 			return true
@@ -3220,6 +3224,7 @@ LV.MainFrame.BackgroundTransparency = 0
 LV.MainFrame.BorderSizePixel = 0
 LV.MainFrame.GroupTransparency = 1
 LV.MainFrame.Visible = true
+LV.MainFrame.Active = true -- sinks input: windows below this one stop receiving hover and clicks
 LV.MainFrame.Parent = LV.ScreenGui
 
 LV.MainScale = Instance.new("UIScale")
