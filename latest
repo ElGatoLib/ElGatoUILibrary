@@ -10466,8 +10466,29 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			lblX = 34
 		end
 
+		-- little cursor icon on the right: tells at a glance that this row is clickable (ShowCursor = false hides it)
+		local showCursor = BtnConfig.ShowCursor ~= false
+		local cursorImg: ImageLabel? = nil
+		local rightPad = 12
+		if showCursor then
+			local cur = Instance.new("ImageLabel")
+			cur.Name = "ClickCursor"
+			cur.AnchorPoint = Vector2.new(1, 0.5)
+			cur.Size = UDim2.new(0, 15, 0, 15)
+			cur.Position = UDim2.new(1, -12, 0.5, 0)
+			cur.BackgroundTransparency = 1
+			cur.ImageColor3 = ThemeState.MutedText
+			cur.ImageTransparency = 0.25
+			cur.Active = false
+			cur.ZIndex = 9
+			cur.Parent = Button
+			ApplyIconToImageLabel(cur, "mouse-pointer-click", "lucide")
+			cursorImg = cur
+			rightPad = 34
+		end
+
 		local btnLbl = Instance.new("TextLabel")
-		btnLbl.Size = UDim2.new(1, -(lblX + 12), 1, 0)
+		btnLbl.Size = UDim2.new(1, -(lblX + rightPad), 1, 0)
 		btnLbl.Position = UDim2.new(0, lblX, 0, 0)
 		btnLbl.BackgroundTransparency = 1
 		btnLbl.Text = BtnText
@@ -10479,7 +10500,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		btnLbl.ZIndex = 9
 		btnLbl.Parent = Button
 
-		LV.AttachDescriptionBlock(Button :: any, btnLbl, BtnConfig.Description, BtnConfig.DescriptionType, 36, lblX, 12, 9)
+		LV.AttachDescriptionBlock(Button :: any, btnLbl, BtnConfig.Description, BtnConfig.DescriptionType, 36, lblX, rightPad, 9)
 
 		LV.BindTheme(function()
 			Button.BackgroundColor3 = ThemeState.CardBg
@@ -10487,7 +10508,29 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			if bIconImg then
 				bIconImg.ImageColor3 = ThemeState.IconColor
 			end
+			if cursorImg then
+				cursorImg.ImageColor3 = ThemeState.MutedText
+			end
 		end)
+
+		-- the cursor lights up with the accent color and nudges while the mouse is over the button
+		if cursorImg then
+			local cur = cursorImg :: ImageLabel
+			Button.MouseEnter:Connect(function()
+				TweenService:Create(cur, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					ImageColor3 = ThemeState.AccentLine,
+					ImageTransparency = 0,
+					Position = UDim2.new(1, -10, 0.5, 1),
+				}):Play()
+			end)
+			Button.MouseLeave:Connect(function()
+				TweenService:Create(cur, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					ImageColor3 = ThemeState.MutedText,
+					ImageTransparency = 0.25,
+					Position = UDim2.new(1, -12, 0.5, 0),
+				}):Play()
+			end)
+		end
 
 		local function TriggerButton()
 			if LV.IsBlockedByOverlay(Button) then
