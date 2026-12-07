@@ -84,12 +84,8 @@ SubTabWindow = "Ventana",
 WinBlur = "Desenfoque de fondo (blur)",
 WinBlurDesc = "Efecto de vidrio esmerilado detrás de la ventana y las notificaciones.",
 WinTransparency = "Transparencia de la ventana (%)",
-WinGlow = "Brillo del cursor",
-WinGlowDesc = "Luz que sigue al mouse sobre los elementos clickeables.",
 WinElemAnim = "Animación de elementos",
 WinElemAnimDesc = "Los elementos de cada tab aparecen uno tras otro al abrirlo.",
-WinRecenter = "Centrar ventana",
-WinFullscreen = "Pantalla completa",
 WinHeader = "Configuración de la ventana",
 CreateThemeHeader = "Crear Tema (%s)",
 ThemeNamePlaceholder = "Nombre del tema...",
@@ -260,12 +256,8 @@ SubTabWindow = "Window",
 WinBlur = "Background blur",
 WinBlurDesc = "Frosted glass effect behind the window and notifications.",
 WinTransparency = "Window transparency (%)",
-WinGlow = "Cursor glow",
-WinGlowDesc = "Light that follows the mouse over clickable elements.",
 WinElemAnim = "Element animation",
 WinElemAnimDesc = "The elements of each tab appear one after another when it opens.",
-WinRecenter = "Center window",
-WinFullscreen = "Fullscreen",
 WinHeader = "Window settings",
 CreateThemeHeader = "Create Theme (%s)",
 ThemeNamePlaceholder = "Theme name...",
@@ -2328,12 +2320,10 @@ end
 LV.DefaultConfigName = Config.ConfigFile and tostring(string.gsub(tostring(Config.ConfigFile), "%.json$", "")) or "default"
 
 LV.TitleText = tostring(Config.Title or "elgato.dev Hub")
-LV.AuthorText = tostring(Config.Author or "")
 LV.PartnerText = tostring(Config.Partner or "")
 LV.RawWindowIcon = Config.Icon or ""
 LV.ThemeName = Config.Theme == "Light" and "Light" or "Dark"
 LV.EnableBlurUI = Config.BlurUI ~= false
-LV.EnableCursorGlow = Config.CursorGlow ~= false
 LV.BlurOffsetX = tonumber(Config.BlurOffsetX) or 0
 LV.BlurOffsetY = tonumber(Config.BlurOffsetY) or 0
 
@@ -3002,7 +2992,7 @@ end
 
 -- ==========================================
 -- "GLOW" EFFECT: a soft light that follows the cursor over everything clickable
--- (buttons, toggles, dropdowns, tabs, etc.). Disabled with Config.CursorGlow = false
+-- (buttons, toggles, dropdowns, tabs, etc.). Always on.
 -- ==========================================
 do
 	local GLOW_PEAK_ALPHA_TRANSPARENCY = 0.86 -- 0 = solid white, 1 = invisible
@@ -3106,7 +3096,7 @@ do
 		}
 
 		clickable.MouseEnter:Connect(function()
-			if not LV.EnableCursorGlow or LV.IsBlockedByOverlay(clickable) then
+			if LV.IsBlockedByOverlay(clickable) then
 				return
 			end
 			-- does not apply to very small elements (switches, swatches, thin bars)
@@ -3242,19 +3232,68 @@ LV.MainCorner.Name = "CornerUI"
 LV.MainCorner.CornerRadius = UDim.new(0, MainCornerRadius)
 LV.MainCorner.Parent = LV.MainFrame
 
-LV.OuterShadow = Instance.new("ImageLabel")
-LV.OuterShadow.Name = "WindowDropShadow"
-LV.OuterShadow.AnchorPoint = Vector2.new(0.5, 0.5)
-LV.OuterShadow.Position = UDim2.new(0.5, 0, 0.5, 4)
-LV.OuterShadow.Size = UDim2.new(1, 44, 1, 44)
-LV.OuterShadow.BackgroundTransparency = 1
-LV.OuterShadow.Image = "rbxassetid://6014261993"
-LV.OuterShadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
-LV.OuterShadow.ImageTransparency = 0.38
-LV.OuterShadow.ScaleType = Enum.ScaleType.Slice
-LV.OuterShadow.SliceCenter = Rect.new(49, 49, 450, 450)
-LV.OuterShadow.ZIndex = 0
-LV.OuterShadow.Parent = LV.MainFrame
+-- REALISTIC WINDOW SHADOW
+-- MainFrame is a CanvasGroup, which clips everything outside its bounds, so the shadow lives OUTSIDE it as a
+-- sibling that mirrors its position / size / scale every frame (see the render loop below).
+-- Three layers, like a real light from above: a wide soft ambient glow, a medium shadow that falls downward
+-- (the "key" shadow, it also shifts a little opposite to the cursor), and a tight contact shadow at the edge.
+LV.ShadowHolder = Instance.new("Frame")
+LV.ShadowHolder.Name = "WindowShadowHolder"
+LV.ShadowHolder.BackgroundTransparency = 1
+LV.ShadowHolder.BorderSizePixel = 0
+LV.ShadowHolder.Size = LV.MainFrame.Size
+LV.ShadowHolder.Position = LV.MainFrame.Position
+LV.ShadowHolder.ZIndex = 0
+LV.ShadowHolder.Active = false
+LV.ShadowHolder.Parent = LV.ScreenGui
+
+LV.ShadowScale = Instance.new("UIScale")
+LV.ShadowScale.Scale = LV.MainScale.Scale
+LV.ShadowScale.Parent = LV.ShadowHolder
+
+LV.ShadowLayers = {}
+local function MakeShadowLayer(name: string, spread: number, offsetY: number, baseTransp: number): ImageLabel
+	local l = Instance.new("ImageLabel")
+	l.Name = name
+	l.AnchorPoint = Vector2.new(0.5, 0.5)
+	l.Position = UDim2.new(0.5, 0, 0.5, offsetY)
+	l.Size = UDim2.new(1, spread * 2, 1, spread * 2)
+	l.BackgroundTransparency = 1
+	l.Image = "rbxassetid://6014261993"
+	l.ImageColor3 = Color3.fromRGB(0, 0, 0)
+	l.ImageTransparency = 1
+	l.ScaleType = Enum.ScaleType.Slice
+	l.SliceCenter = Rect.new(49, 49, 450, 450)
+	l.ZIndex = 0
+	l.Active = false
+	l.Parent = LV.ShadowHolder
+	LV.ShadowLayers[#LV.ShadowLayers + 1] = { Label = l, Base = baseTransp }
+	return l
+end
+MakeShadowLayer("Ambient", 46, 10, 0.84)
+LV.OuterShadow = MakeShadowLayer("Key", 24, 14, 0.62) -- the parallax moves this one
+MakeShadowLayer("Contact", 7, 3, 0.52)
+LV.ShadowVis = -1
+
+-- Called every frame after the window position is set
+function LV.SyncShadow()
+	local holder = LV.ShadowHolder
+	holder.Position = LV.MainFrame.Position
+	holder.Size = LV.MainFrame.Size
+	LV.ShadowScale.Scale = LV.MainScale.Scale
+	local shown = LV.MainFrame.Visible and not LV.resizingState.fullscreen
+	local vis = 0
+	if shown then
+		vis = math.clamp((1 - LV.MainFrame.GroupTransparency) / math.max(0.05, 1 - LV.rawTransparency), 0, 1)
+	end
+	holder.Visible = vis > 0.005
+	if math.abs(vis - LV.ShadowVis) > 0.004 then
+		LV.ShadowVis = vis
+		for _, e in ipairs(LV.ShadowLayers) do
+			e.Label.ImageTransparency = 1 - (1 - e.Base) * vis
+		end
+	end
+end
 
 LV.MainStroke = Instance.new("UIStroke")
 LV.MainStroke.Color = Color3.fromRGB(130, 134, 150)
@@ -6259,7 +6298,7 @@ Title.Name = "WindowTitle"
 Title.Size = UDim2.new(0, 145, 0, hasPartner and 18 or 40)
 Title.Position = UDim2.new(0, iconOffset, 0, hasPartner and 4 or 0)
 Title.BackgroundTransparency = 1
-Title.Text = LV.AuthorText ~= "" and (LV.TitleText .. " • " .. LV.AuthorText) or LV.TitleText
+Title.Text = LV.TitleText
 Title.TextColor3 = ThemeState.TextColor
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 13
@@ -7031,6 +7070,7 @@ LV.TrackConn(RunService.RenderStepped:Connect(function(dt)
 		softCurPos.Y.Scale,
 		softCurPos.Y.Offset + visOffY
 	)
+	LV.SyncShadow()
 end))
 
 LV.showUserCard = type(UserConfig) == "table" and UserConfig.Enabled == true
@@ -7305,7 +7345,7 @@ if Config["3DMovement"] == true then
 			end
 
 			-- shadow in the opposite direction (it stays "behind" the window)
-			LV.OuterShadow.Position = UDim2.new(0.5, -curX * 8 * k, 0.5, 4 - curY * 8 * k)
+			LV.OuterShadow.Position = UDim2.new(0.5, -curX * 9 * k, 0.5, 14 - curY * 9 * k)
 
 			-- light that follows the cursor
 			bandH.Position = UDim2.new(0.5 + curX * 0.4 - 0.35, 0, 0, 0)
@@ -8761,8 +8801,8 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	Btn.Name = "ElGatoFloatingButton"
 	Btn.AnchorPoint = Vector2.new(0, 0)
 	Btn.Size = UDim2.fromOffset(SIZE, SIZE)
-	Btn.BackgroundColor3 = ThemeState.CardBg
-	Btn.BackgroundTransparency = 0.12
+	Btn.BackgroundTransparency = 1 -- no button box: only the image is shown
+	Btn.BorderSizePixel = 0
 	Btn.Text = ""
 	Btn.AutoButtonColor = false
 	Btn.Active = true
@@ -8770,31 +8810,20 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	Btn.ZIndex = 900
 	Btn.Parent = LV.ScreenGui
 
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0, math.floor(SIZE * 0.3)) -- noticeable but not too round
-	corner.Parent = Btn
-
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = ThemeState.AccentLine
-	stroke.Thickness = 1.2
-	stroke.Transparency = 0.45
-	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	stroke.Parent = Btn
-
 	local scale = Instance.new("UIScale")
 	scale.Parent = Btn
 
 	local Img = Instance.new("ImageLabel")
 	Img.AnchorPoint = Vector2.new(0.5, 0.5)
 	Img.Position = UDim2.fromScale(0.5, 0.5)
-	Img.Size = UDim2.fromScale(0.62, 0.62)
+	Img.Size = UDim2.fromScale(1, 1) -- the image fills the whole button (no border, no box)
 	Img.BackgroundTransparency = 1
 	Img.ScaleType = Enum.ScaleType.Fit
 	Img.ZIndex = 901
 	Img.Parent = Btn
 
 	local imgCorner = Instance.new("UICorner")
-	imgCorner.CornerRadius = UDim.new(0, math.floor(SIZE * 0.2))
+	imgCorner.CornerRadius = UDim.new(0, math.floor(SIZE * 0.3)) -- noticeable but not too round
 	imgCorner.Parent = Img
 
 	local function SetImage(raw: any)
@@ -8859,12 +8888,10 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	local HOVER = TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 	local hovering, pressing, dragging = false, false, false
 	local function Refresh()
-		local bg = hovering and BrightenColor(ThemeState.CardBg, 0.12) or ThemeState.CardBg
-		TweenService:Create(Btn, HOVER, {
-			BackgroundColor3 = bg,
-			BackgroundTransparency = hovering and 0.02 or 0.12,
+		-- no box to light up: the image itself gets a little brighter on hover and dimmer while pressed
+		TweenService:Create(Img, HOVER, {
+			ImageTransparency = pressing and 0.2 or (hovering and 0 or 0.08),
 		}):Play()
-		TweenService:Create(stroke, HOVER, { Transparency = (hovering or pressing) and 0.1 or 0.45 }):Play()
 		TweenService:Create(scale, HOVER, { Scale = pressing and 0.92 or (hovering and 1.05 or 1) }):Play()
 	end
 	Btn.MouseEnter:Connect(function()
@@ -8929,11 +8956,6 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	end
 	WindowVisibilityListeners[#WindowVisibilityListeners + 1] = OnVisibility
 	OnVisibility(LV.isHidden)
-
-	LV.BindTheme(function()
-		Btn.BackgroundColor3 = ThemeState.CardBg
-		stroke.Color = ThemeState.AccentLine
-	end)
 
 	local api: any
 	api = {
@@ -10531,24 +10553,33 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end)
 		end
 
-		local function TriggerButton()
-			if LV.IsBlockedByOverlay(Button) then
+		-- fromSearch = true: pressed from the search bar results. The search dropdown itself is an overlay above
+		-- the button, so the overlay check must be skipped there, and the callback runs right away.
+		local function TriggerButton(fromSearch: boolean?)
+			if fromSearch ~= true and LV.IsBlockedByOverlay(Button) then
 				return
+			end
+			if fromSearch == true then
+				task.spawn(Callback)
 			end
 			TweenService:Create(Button, TweenInfo.new(0.1), { BackgroundColor3 = BrightenColor(ThemeState.AccentLine, 0.08) }):Play()
 			task.wait(0.12)
 			TweenService:Create(Button, TweenInfo.new(0.15), { BackgroundColor3 = ThemeState.CardBg }):Play()
-			Callback()
+			if fromSearch ~= true then
+				Callback()
+			end
 		end
 
-		Button.MouseButton1Click:Connect(TriggerButton)
+		Button.MouseButton1Click:Connect(function()
+			TriggerButton(false)
+		end)
 
 		SearchableElements[#SearchableElements + 1] = {
 			Name = BtnText,
 			Kind = "Button",
 			Activate = function()
 				selectTabFn()
-				TriggerButton()
+				TriggerButton(true)
 			end,
 		}
 
@@ -12707,17 +12738,6 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 			})
 
 			windowSub:CreateToggle({
-				Name = Tr("WinGlow"),
-				Flag = "__Window_CursorGlow",
-				Default = LV.EnableCursorGlow,
-				Description = Tr("WinGlowDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					LV.EnableCursorGlow = v == true
-				end,
-			})
-
-			windowSub:CreateToggle({
 				Name = Tr("WinElemAnim"),
 				Flag = "__Window_ElementAnimation",
 				Default = Config.ElementAnimation ~= false,
@@ -12725,20 +12745,6 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				ShowKeybind = false,
 				Callback = function(v)
 					Config.ElementAnimation = v == true
-				end,
-			})
-
-			windowSub:CreateButton({
-				Name = Tr("WinFullscreen"),
-				Callback = function()
-					WindowFunctions:ToggleFullscreen()
-				end,
-			})
-
-			windowSub:CreateButton({
-				Name = Tr("WinRecenter"),
-				Callback = function()
-					LV.RecenterWindowSmooth()
 				end,
 			})
 		end
