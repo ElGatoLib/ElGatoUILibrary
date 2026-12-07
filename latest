@@ -10466,11 +10466,10 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			lblX = 34
 		end
 
-		-- little cursor icon on the right: tells at a glance that this row is clickable (ShowCursor = false hides it)
-		local showCursor = BtnConfig.ShowCursor ~= false
+		-- little cursor icon on the right: tells at a glance that this row is clickable (always shown)
 		local cursorImg: ImageLabel? = nil
 		local rightPad = 12
-		if showCursor then
+		do
 			local cur = Instance.new("ImageLabel")
 			cur.Name = "ClickCursor"
 			cur.AnchorPoint = Vector2.new(1, 0.5)
