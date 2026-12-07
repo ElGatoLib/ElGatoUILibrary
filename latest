@@ -198,7 +198,7 @@ SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Tema guardado",
 BaseThemeNoOverwrite = "El tema base no se puede sobrescribir. Creá uno nuevo.",
 WindowKeybindLabel = "Tecla para ocultar/mostrar",
-WindowKeybindDesc = "Hacé clic y apretá una tecla. Se guarda junto con la config.",
+WindowKeybindDesc = "Hacé clic y mantené apretadas hasta 3 teclas juntas (ej: E + RightShift + T), después soltalas. Se guarda junto con la config.",
 KeybindChanged = "Tecla cambiada",
 KeybindChangedContent = "Ahora ocultás/mostrás la ventana con %s",
 KeybindInUse = "Tecla en uso",
@@ -374,7 +374,7 @@ SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Theme saved",
 BaseThemeNoOverwrite = "The base theme can't be overwritten. Create a new one.",
 WindowKeybindLabel = "Hide/show key",
-WindowKeybindDesc = "Click and press a key. It is saved with the config.",
+WindowKeybindDesc = "Click, hold up to 3 keys together (e.g. E + RightShift + T), then release them. It is saved with the config.",
 KeybindChanged = "Key changed",
 KeybindChangedContent = "The window now hides/shows with %s",
 KeybindInUse = "Key in use",
@@ -1474,6 +1474,24 @@ do
 	end)
 end
 
+-- Global "CreateTab": describes a tab so a group can build several at once:
+--   local Group = Window:CreateTabSection({ Name = "Features", DefaultOpen = true })
+--   local GroupTabs = Group:CreateTabs({
+--       Tab1 = CreateTab({ Name = "Tab1", Icon = "star" }),
+--       Tab2 = CreateTab({ Name = "Tab2", Icon = "star" }),
+--   })
+--   GroupTabs.Tab1:CreateButton({ ... })
+-- It only returns a description; the tabs are really created by Group:CreateTabs, in the written order.
+local TabSpecCounter = 0
+function ElGatoLib.CreateTab(cfg: any): any
+	TabSpecCounter += 1
+	local config = typeof(cfg) == "table" and cfg or { Name = tostring(cfg or "Tab") }
+	return { __ElGatoTabSpec = true, Config = config, Order = TabSpecCounter }
+end
+pcall(function()
+	GetEnvTable().CreateTab = ElGatoLib.CreateTab
+end)
+
 local ImageKit: { [string]: any } = {}
 
 -- Gets the numeric id out of what was typed: 123 / rbxassetid://123 / ElGatoUI("rbxassetid://123") / ...?id=123
@@ -2323,7 +2341,7 @@ local WindowSize: UDim2 = typeof(Config.Size) == "UDim2" and Config.Size or UDim
 local MinSizeVec: Vector2 = typeof(Config.MinSize) == "Vector2" and Config.MinSize or Vector2.new(560, 350)
 local MaxSizeVec: Vector2 = typeof(Config.MaxSize) == "Vector2" and Config.MaxSize or Vector2.new(850, 560)
 -- Key to hide/show the window.
--- Config.WindowKeybind accepts an Enum.KeyCode (Enum.KeyCode.K) or its name ("K").
+-- Config.WindowKeybind accepts an Enum.KeyCode (Enum.KeyCode.K), its name ("K") or a combo of up to 3 keys ("E+RightShift+T").
 -- Config.ToggleKey is still accepted for compatibility with old scripts.
 function LV.ParseKeyCode(raw: any): Enum.KeyCode?
 	if typeof(raw) == "EnumItem" and raw.EnumType == Enum.KeyCode then
@@ -2339,9 +2357,199 @@ function LV.ParseKeyCode(raw: any): Enum.KeyCode?
 	end
 	return nil
 end
-local ToggleKey: Enum.KeyCode = LV.ParseKeyCode(Config.WindowKeybind) or LV.ParseKeyCode(Config.ToggleKey) or Enum.KeyCode.RightShift
+
+-- ==========================================
+-- KEY COMBOS (up to 3 keys, e.g. "E+RightShift+T")
+-- A combo is a list of Enum.KeyCode. In strings the keys are joined with "+".
+-- It fires when every key of the combo is held down and the last one has just been pressed (any order).
+-- If several combos match the same press, only the ones with the MOST keys fire (so "T" does not
+-- fire when "E+RightShift+T" is pressed).
+-- ==========================================
+LV.MAX_COMBO_KEYS = 3
+-- Keybinds only make sense with a keyboard: on phones/tablets without one their UI is hidden
+LV.HasKeyboard = UserInputService.KeyboardEnabled
+
+function LV.ParseCombo(raw: any): { Enum.KeyCode }?
+	local list: { Enum.KeyCode } = {}
+	local function add(k: Enum.KeyCode?)
+		if k and not table.find(list, k) and #list < LV.MAX_COMBO_KEYS then
+			list[#list + 1] = k
+		end
+	end
+	if typeof(raw) == "EnumItem" then
+		add(LV.ParseKeyCode(raw))
+	elseif type(raw) == "table" then
+		for _, v in ipairs(raw) do
+			add(LV.ParseKeyCode(v))
+		end
+	elseif type(raw) == "string" then
+		for part in string.gmatch(raw, "[^%+]+") do
+			add(LV.ParseKeyCode((part:match("^%s*(.-)%s*$"))))
+		end
+	end
+	if #list == 0 then
+		return nil
+	end
+	return list
+end
+
+function LV.ComboToString(list: { Enum.KeyCode }?, sep: string?): string
+	if not list or #list == 0 then
+		return "None"
+	end
+	local names = {}
+	for i, k in ipairs(list) do
+		names[i] = k.Name
+	end
+	return table.concat(names, sep or "+")
+end
+
+-- What callbacks receive: nil (no key), the Enum.KeyCode (1 key) or the "A+B+C" string (2-3 keys)
+function LV.ComboValue(list: { Enum.KeyCode }?): any
+	if not list or #list == 0 then
+		return nil
+	end
+	if #list == 1 then
+		return list[1]
+	end
+	return LV.ComboToString(list)
+end
+
+function LV.CombosEqual(a: { Enum.KeyCode }?, b: { Enum.KeyCode }?): boolean
+	if not a or not b or #a ~= #b then
+		return false
+	end
+	for _, k in ipairs(a) do
+		if not table.find(b, k) then
+			return false
+		end
+	end
+	return true
+end
+
+local ComboBindings: { { keys: { Enum.KeyCode }, fn: () -> () } } = {}
+
+function LV.BindCombo(keys: { Enum.KeyCode }, fn: () -> ()): any
+	local handle = { keys = keys, fn = fn }
+	ComboBindings[#ComboBindings + 1] = handle
+	return handle
+end
+
+function LV.UnbindCombo(handle: any)
+	local idx = table.find(ComboBindings, handle)
+	if idx then
+		table.remove(ComboBindings, idx)
+	end
+end
+
+-- Fires the combos completed by this key press (only the biggest ones)
+function LV.DispatchCombo(input: InputObject)
+	if input.UserInputType ~= Enum.UserInputType.Keyboard then
+		return
+	end
+	local pressed = input.KeyCode
+	local best = 0
+	local matches = {}
+	for _, b in ipairs(ComboBindings) do
+		if table.find(b.keys, pressed) then
+			local allDown = true
+			for _, k in ipairs(b.keys) do
+				if k ~= pressed and not UserInputService:IsKeyDown(k) then
+					allDown = false
+					break
+				end
+			end
+			if allDown then
+				local n = #b.keys
+				if n > best then
+					best = n
+					matches = { b }
+				elseif n == best then
+					matches[#matches + 1] = b
+				end
+			end
+		end
+	end
+	for _, b in ipairs(matches) do
+		task.spawn(b.fn)
+	end
+end
+
+LV.ToggleCombo = LV.ParseCombo(Config.WindowKeybind) or LV.ParseCombo(Config.ToggleKey) or { Enum.KeyCode.RightShift }
 -- While a key is being chosen (toggle or window keybind), no shortcut fires
 LV.KeybindCaptureActive = false
+
+-- Captures a combo on a keybind button: hold up to 3 keys together and release them to confirm.
+-- Escape alone cancels, Backspace/Delete alone clears. onFinish receives "cancel", "clear" or the list of keys.
+function LV.CaptureCombo(btn: TextButton, onFinish: (any) -> ())
+	local held: { Enum.KeyCode } = {}
+	local chord: { Enum.KeyCode } = {}
+	local started = false
+	local conns: { RBXScriptConnection } = {}
+	local done = false
+
+	local function finish(result: any)
+		if done then
+			return
+		end
+		done = true
+		for _, c in ipairs(conns) do
+			c:Disconnect()
+		end
+		if not started then
+			KeyCaptureEnd(btn)
+		end
+		-- released on the next frame, so the last key does not fire other shortcuts
+		task.defer(function()
+			LV.KeybindCaptureActive = false
+		end)
+		onFinish(result)
+	end
+
+	conns[#conns + 1] = UserInputService.InputBegan:Connect(function(inp, gp)
+		if gp or inp.UserInputType ~= Enum.UserInputType.Keyboard or inp.KeyCode == Enum.KeyCode.Unknown then
+			return
+		end
+		local k = inp.KeyCode
+		if not table.find(held, k) then
+			held[#held + 1] = k
+		end
+		if not table.find(chord, k) and #chord < LV.MAX_COMBO_KEYS then
+			chord[#chord + 1] = k
+		end
+		if not started then
+			started = true
+			KeyCaptureEnd(btn)
+		end
+		-- live preview of what is being held
+		btn.Text = LV.ComboToString(chord, " + ") .. (#chord < LV.MAX_COMBO_KEYS and " + ..." or "")
+	end)
+
+	conns[#conns + 1] = UserInputService.InputEnded:Connect(function(inp)
+		if inp.UserInputType ~= Enum.UserInputType.Keyboard then
+			return
+		end
+		local idx = table.find(held, inp.KeyCode)
+		if idx then
+			table.remove(held, idx)
+		end
+		-- also drops keys whose release event was lost (e.g. the window lost focus)
+		for i = #held, 1, -1 do
+			if not UserInputService:IsKeyDown(held[i]) then
+				table.remove(held, i)
+			end
+		end
+		if started and #held == 0 then
+			if #chord == 1 and chord[1] == Enum.KeyCode.Escape then
+				finish("cancel")
+			elseif #chord == 1 and (chord[1] == Enum.KeyCode.Backspace or chord[1] == Enum.KeyCode.Delete) then
+				finish("clear")
+			else
+				finish(chord)
+			end
+		end
+	end)
+end
 LV.IsResizable = Config.Resizable ~= false
 LV.SideBarWidth = tonumber(Config.SideBarWidth) or 168
 LV.ScrollBarEnabled = Config.ScrollBarEnabled ~= false
@@ -7772,11 +7980,9 @@ end
 LV.MinimizeBtn.Activated:Connect(OnMinimizePressed)
 LV.MinimizeBtn.MouseButton1Click:Connect(OnMinimizePressed)
 
-LV.TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if not gameProcessed and not LV.KeybindCaptureActive and input.KeyCode == ToggleKey then
-		LV.ToggleWindowVisibility()
-	end
-end))
+LV.ToggleHandle = LV.BindCombo(LV.ToggleCombo, function()
+	LV.ToggleWindowVisibility()
+end)
 
 -- ==========================================
 -- MOBILE OPEN BAR
@@ -8771,36 +8977,38 @@ end
 
 LV.HasActiveTab = false
 local AllTabEntries: { any } = {}
-local KeybindCallbacks: { [Enum.KeyCode]: () -> () } = {}
-
 LV.TrackConn(UserInputService.InputBegan:Connect(function(input, gameProcessed)
 	if gameProcessed or LV.KeybindCaptureActive then
 		return
 	end
-	local fn = KeybindCallbacks[input.KeyCode]
-	if type(fn) == "function" then
-		fn()
-	end
+	LV.DispatchCombo(input)
 end))
 
 -- ==========================================
 -- WINDOWKEYBIND (HIDE / SHOW KEY)
 -- ==========================================
-local WindowKeybindListeners: { (Enum.KeyCode) -> () } = {}
+local WindowKeybindListeners: { (any) -> () } = {}
 
-function WindowFunctions:GetWindowKeybind(): Enum.KeyCode
-	return ToggleKey
+-- Returns an Enum.KeyCode (1 key) or the "A+B+C" string (combo of 2-3 keys)
+function WindowFunctions:GetWindowKeybind(): any
+	return LV.ComboValue(LV.ToggleCombo)
 end
 
--- Changes the hide/show key. Accepts an Enum.KeyCode or its name ("K").
+-- Changes the hide/show key. Accepts an Enum.KeyCode, its name ("K") or a combo of up to 3 keys ("E+RightShift+T").
 function WindowFunctions:SetWindowKeybind(raw: any): boolean
-	local key = LV.ParseKeyCode(raw)
-	if not key then
+	local combo = LV.ParseCombo(raw)
+	if not combo then
 		return false
 	end
-	ToggleKey = key
+	LV.ToggleCombo = combo
+	if LV.ToggleHandle then
+		LV.UnbindCombo(LV.ToggleHandle)
+	end
+	LV.ToggleHandle = LV.BindCombo(combo, function()
+		LV.ToggleWindowVisibility()
+	end)
 	for _, fn in ipairs(WindowKeybindListeners) do
-		task.spawn(fn, key)
+		task.spawn(fn, combo)
 	end
 	return true
 end
@@ -9564,7 +9772,7 @@ function LV.BuildConfigPayload()
 		TextBoxes = {} :: { [string]: any },
 		Dropdowns = {} :: { [string]: any },
 		KeybindPickers = {} :: { [string]: any },
-		WindowKeybind = ToggleKey.Name,
+		WindowKeybind = LV.ComboToString(LV.ToggleCombo),
 	}
 
 	for _, kb in ipairs(KeybindControllers) do
@@ -10311,9 +10519,10 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local ConfigKey = tostring(TglConfig.Flag or TglText)
 		local rawTglIcon = TglConfig.Icon or ""
 		local State = TglConfig.Default == true
-		local currentKeybind: Enum.KeyCode? = typeof(TglConfig.Keybind) == "EnumItem" and TglConfig.Keybind or nil
+		local currentKeybind: { Enum.KeyCode }? = LV.ParseCombo(TglConfig.Keybind)
 		-- ShowKeybind = false (or Keybind = false) hides this toggle's key button
-		local showKeybind = TglConfig.ShowKeybind ~= false and TglConfig.Keybind ~= false
+		local showKeybind = TglConfig.ShowKeybind ~= false and TglConfig.Keybind ~= false and LV.HasKeyboard
+		local storedKeybind: { Enum.KeyCode }? = nil -- keeps a saved key (from a PC config) while the UI is hidden on mobile
 		local Callback = type(TglConfig.Callback) == "function" and TglConfig.Callback or function(_: boolean) end
 
 		local ToggleFrame = Instance.new("Frame")
@@ -10377,7 +10586,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		KeyBtn.Position = UDim2.new(1, -106, 0, 7)
 		KeyBtn.BackgroundColor3 = ThemeState.SubCardBg
 		KeyBtn.BackgroundTransparency = math.clamp(LV.cardTransp + 0.15, 0.15, 0.85)
-		KeyBtn.Text = currentKeybind and currentKeybind.Name or "None"
+		KeyBtn.Text = LV.ComboToString(currentKeybind, " + ")
 		KeyBtn.TextColor3 = ThemeState.MutedText
 		KeyBtn.Font = Enum.Font.GothamBold
 		KeyBtn.TextSize = 10
@@ -10447,40 +10656,38 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 		end
 
-		local function BindKey(keyCode: Enum.KeyCode?)
-			if currentKeybind then
-				KeybindCallbacks[currentKeybind] = nil
-			end
-			currentKeybind = keyCode
-			if currentKeybind then
-				local boundKey = currentKeybind
-				KeyBtn.Text = boundKey.Name
-				KeybindCallbacks[boundKey] = function()
-					ApplyState(not State, true)
-				end
-			else
-				KeyBtn.Text = "None"
-			end
+		-- the key button grows with the combo ("E + RightShift + T")
+		local function FitKeyBtn()
+			local w = math.clamp(TextService:GetTextSize(KeyBtn.Text, 10, Enum.Font.GothamBold, Vector2.new(400, 22)).X + 16, 52, 190)
+			KeyBtn.Size = UDim2.new(0, w, 0, 22)
+			KeyBtn.Position = UDim2.new(1, -(54 + w), 0, 7)
 		end
 
-		local function SetKeybindByName(keyName: any)
-			if not showKeybind then
-				return
+		local keyHandle: any = nil
+		local function BindKey(keys: { Enum.KeyCode }?)
+			if keyHandle then
+				LV.UnbindCombo(keyHandle)
+				keyHandle = nil
 			end
-			if typeof(keyName) == "EnumItem" and keyName.EnumType == Enum.KeyCode then
-				BindKey(keyName)
-				return
-			end
-			if type(keyName) == "string" and keyName ~= "" and keyName ~= "None" then
-				local okEnum, foundKey = pcall(function()
-					return (Enum.KeyCode :: any)[keyName]
+			if keys and #keys > 0 then
+				currentKeybind = keys
+				KeyBtn.Text = LV.ComboToString(keys, " + ")
+				keyHandle = LV.BindCombo(keys, function()
+					ApplyState(not State, true)
 				end)
-				if okEnum and typeof(foundKey) == "EnumItem" then
-					BindKey(foundKey)
-					return
-				end
+			else
+				currentKeybind = nil
+				KeyBtn.Text = "None"
 			end
-			BindKey(nil)
+			FitKeyBtn()
+		end
+
+		local function SetKeybindByName(raw: any)
+			if not showKeybind then
+				storedKeybind = LV.ParseCombo(raw)
+				return
+			end
+			BindKey(LV.ParseCombo(raw))
 		end
 
 		if currentKeybind then
@@ -10495,30 +10702,21 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			listeningKey = true
 			LV.KeybindCaptureActive = true
 			KeyCaptureBegin(KeyBtn)
-			local conn: RBXScriptConnection? = nil
-			conn = UserInputService.InputBegan:Connect(function(inp, gp)
-				if not gp and inp.UserInputType == Enum.UserInputType.Keyboard then
-					if conn then
-						conn:Disconnect()
-					end
-					listeningKey = false
-					KeyCaptureEnd(KeyBtn)
-					-- Released on the next frame, so this same key does not fire other shortcuts
-					task.defer(function()
-						LV.KeybindCaptureActive = false
-					end)
-					if inp.KeyCode == Enum.KeyCode.Backspace or inp.KeyCode == Enum.KeyCode.Delete then
-						BindKey(nil)
-					elseif inp.KeyCode == ToggleKey then
-						BindKey(currentKeybind)
-						WindowFunctions:Notify({
-							Title = Tr("KeybindInUse"),
-							Content = Tr("KeybindInUseContent", ToggleKey.Name),
-							Duration = 2.5,
-						})
-					else
-						BindKey(inp.KeyCode)
-					end
+			LV.CaptureCombo(KeyBtn, function(result: any)
+				listeningKey = false
+				if result == "cancel" then
+					BindKey(currentKeybind)
+				elseif result == "clear" then
+					BindKey(nil)
+				elseif LV.CombosEqual(result, LV.ToggleCombo) then
+					BindKey(currentKeybind)
+					WindowFunctions:Notify({
+						Title = Tr("KeybindInUse"),
+						Content = Tr("KeybindInUseContent", LV.ComboToString(LV.ToggleCombo, " + ")),
+						Duration = 2.5,
+					})
+				else
+					BindKey(result)
 				end
 			end)
 		end)
@@ -10533,7 +10731,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 				ApplyState(val, true)
 			end,
 			GetKeybind = function()
-				return currentKeybind and currentKeybind.Name or "None"
+				return LV.ComboToString(currentKeybind or storedKeybind)
 			end,
 			SetKeybind = function(keyName: any)
 				SetKeybindByName(keyName)
@@ -10578,11 +10776,12 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		local ConfigKey = tostring(KbConfig.Flag or KbText)
 		local rawKbIcon = KbConfig.Icon or ""
 		local AllowNone = KbConfig.AllowNone ~= false
-		local currentKey: Enum.KeyCode? = LV.ParseKeyCode(KbConfig.Default)
+		local currentCombo: { Enum.KeyCode }? = LV.ParseCombo(KbConfig.Default)
 		local Callback = type(KbConfig.Callback) == "function" and KbConfig.Callback or function(_: any) end
 
 		local KbFrame = Instance.new("Frame")
 		KbFrame.Name = "Keybind"
+		KbFrame.Visible = LV.HasKeyboard -- hidden on mobile (the value can still be set and saved)
 		KbFrame.Size = UDim2.new(1, 0, 0, 36)
 		KbFrame.BackgroundColor3 = ThemeState.CardBg
 		KbFrame.BackgroundTransparency = math.clamp(LV.cardTransp + 0.12, 0.12, 0.85)
@@ -10609,7 +10808,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			lblX = 34
 		end
 
-		local KEY_BTN_W = 96
+		local KEY_BTN_W = 150 -- wide enough for combos of up to 3 keys
 		local Label = Instance.new("TextLabel")
 		Label.Size = UDim2.new(1, -(lblX + 12 + KEY_BTN_W), 0, 36)
 		Label.Position = UDim2.new(0, lblX, 0, 0)
@@ -10655,7 +10854,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end, 0.18, 0.15)
 
 		local function RefreshKeyText()
-			KeyBtn.Text = currentKey and currentKey.Name or Tr("KeybindNone")
+			KeyBtn.Text = currentCombo and LV.ComboToString(currentCombo, " + ") or Tr("KeybindNone")
 		end
 		RefreshKeyText()
 
@@ -10671,15 +10870,16 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end)
 
 		local function SetKey(raw: any, fireCallback: boolean)
-			local newKey = LV.ParseKeyCode(raw)
-			if not newKey and not AllowNone then
+			local newCombo = LV.ParseCombo(raw)
+			if not newCombo and not AllowNone then
 				RefreshKeyText()
 				return
 			end
-			currentKey = newKey
+			currentCombo = newCombo
 			RefreshKeyText()
 			if fireCallback then
-				task.spawn(Callback, currentKey)
+				-- Callback(value, comboList): value = Enum.KeyCode (1 key), "A+B+C" (combo) or nil
+				task.spawn(Callback, LV.ComboValue(currentCombo), currentCombo)
 			end
 		end
 
@@ -10692,26 +10892,15 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			LV.KeybindCaptureActive = true
 			KeyCaptureBegin(KeyBtn)
 			TweenService:Create(KeyBtnStroke, TweenInfo.new(0.15), { Transparency = 0.2 }):Play()
-			local conn: RBXScriptConnection? = nil
-			conn = UserInputService.InputBegan:Connect(function(inp, gp)
-				if gp or inp.UserInputType ~= Enum.UserInputType.Keyboard then
-					return
-				end
-				if conn then
-					conn:Disconnect()
-				end
+			LV.CaptureCombo(KeyBtn, function(result: any)
 				listening = false
-				KeyCaptureEnd(KeyBtn)
-				task.defer(function()
-					LV.KeybindCaptureActive = false
-				end)
 				TweenService:Create(KeyBtnStroke, TweenInfo.new(0.15), { Transparency = 1 }):Play()
-				if inp.KeyCode == Enum.KeyCode.Escape then
+				if result == "cancel" then
 					RefreshKeyText()
-				elseif inp.KeyCode == Enum.KeyCode.Backspace or inp.KeyCode == Enum.KeyCode.Delete then
+				elseif result == "clear" then
 					SetKey(nil, true)
 				else
-					SetKey(inp.KeyCode, true)
+					SetKey(result, true)
 				end
 			end)
 		end)
@@ -10722,10 +10911,14 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			IsSystemKeybind = KbConfig._IsSystemKeybind == true,
 			Frame = KbFrame,
 			Get = function()
-				return currentKey and currentKey.Name or "None"
+				return LV.ComboToString(currentCombo)
 			end,
+			-- Enum.KeyCode for 1 key, "A+B+C" string for a combo, nil when empty
 			GetKeyCode = function()
-				return currentKey
+				return LV.ComboValue(currentCombo)
+			end,
+			GetCombo = function()
+				return currentCombo
 			end,
 			-- fireCallback defaults to true
 			Set = function(raw: any, fireCallback: boolean?)
@@ -12519,7 +12712,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				Name = Tr("WindowKeybindLabel"),
 				Flag = "__WindowKeybind",
 				Icon = "keyboard",
-				Default = ToggleKey,
+				Default = LV.ToggleCombo,
 				AllowNone = false,
 				Description = Tr("WindowKeybindDesc"),
 				_IsSystemKeybind = true,
@@ -12527,7 +12720,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					if newKey and WindowFunctions:SetWindowKeybind(newKey) then
 						WindowFunctions:Notify({
 							Title = Tr("KeybindChanged"),
-							Content = Tr("KeybindChangedContent", newKey.Name),
+							Content = Tr("KeybindChangedContent", LV.ComboToString(LV.ToggleCombo, " + ")),
 							Duration = 2.5,
 						})
 					end
@@ -13765,6 +13958,43 @@ function WindowFunctions:CreateTabSection(SecConfig: any)
 	return {
 		CreateTab = function(_, tabCfg: any)
 			return LV.BuildTabIntoParent(tabCfg, tabsHolder)
+		end,
+		-- Group:CreateTabs({ Tab1 = CreateTab({ Name = "Tab1", Icon = "star" }), ... })
+		-- Returns a table: result.Tab1, result.Tab2 ... (also result[1], result[2] ... in creation order).
+		-- Plain config tables ({ Name = "x", Icon = "star" }) are accepted too, in place of CreateTab(...).
+		CreateTabs = function(_, specs: any)
+			local result: { [any]: any } = {}
+			if typeof(specs) ~= "table" then
+				return result
+			end
+			local entries = {}
+			for key, v in pairs(specs) do
+				if type(v) == "table" then
+					if v.__ElGatoTabSpec then
+						entries[#entries + 1] = { key = key, cfg = v.Config, order = v.Order }
+					else
+						entries[#entries + 1] = { key = key, cfg = v, order = 1e9 + (type(key) == "number" and key or 0) }
+					end
+				end
+			end
+			table.sort(entries, function(a, b)
+				if a.order ~= b.order then
+					return a.order < b.order
+				end
+				return tostring(a.key) < tostring(b.key)
+			end)
+			for i, e in ipairs(entries) do
+				local cfg = table.clone(e.cfg)
+				if cfg.Name == nil then
+					cfg.Name = tostring(e.key)
+				end
+				local tab = LV.BuildTabIntoParent(cfg, tabsHolder)
+				result[e.key] = tab
+				if type(e.key) ~= "number" then
+					result[i] = tab
+				end
+			end
+			return result
 		end,
 	}
 end
