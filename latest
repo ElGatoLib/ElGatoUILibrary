@@ -87,6 +87,11 @@ WinTransparency = "Transparencia de la ventana (%)",
 WinElemAnim = "Animación de elementos",
 WinElemAnimDesc = "Los elementos de cada tab aparecen uno tras otro al abrirlo.",
 WinHeader = "Configuración de la ventana",
+WinDestroy = "Cerrar Hub",
+CloseHubTitle = "¿Cerrar Hub?",
+CloseHubContent = "Se va a cerrar este hub por completo. Para volver a abrirlo tenés que ejecutar el script otra vez.",
+CloseHubYes = "Sí",
+CloseHubNo = "No",
 CreateThemeHeader = "Crear Tema (%s)",
 ThemeNamePlaceholder = "Nombre del tema...",
 SavedThemes = "Temas guardados",
@@ -259,6 +264,11 @@ WinTransparency = "Window transparency (%)",
 WinElemAnim = "Element animation",
 WinElemAnimDesc = "The elements of each tab appear one after another when it opens.",
 WinHeader = "Window settings",
+WinDestroy = "Close Hub",
+CloseHubTitle = "Close Hub?",
+CloseHubContent = "This hub will be closed completely. Run the script again to open it back up.",
+CloseHubYes = "Yes",
+CloseHubNo = "No",
 CreateThemeHeader = "Create Theme (%s)",
 ThemeNamePlaceholder = "Theme name...",
 SavedThemes = "Saved themes",
@@ -3144,6 +3154,7 @@ local createdBlurEffect: BlurEffect? = nil
 local UIBlurCleanup: (() -> ())? = nil
 
 function LV.DestroyInstanceCleanly()
+	table.clear(ComboBindings) -- this window's key bindings (hide/show key, toggle keybinds)
 	if UIBlurCleanup then
 		pcall(UIBlurCleanup)
 	end
@@ -12700,6 +12711,24 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				ShowKeybind = false,
 				Callback = function(v)
 					Config.ElementAnimation = v == true
+				end,
+			})
+
+			windowSub:CreateButton({
+				Name = Tr("WinDestroy"),
+				Callback = function()
+					LV.ShowPopupModal({
+						Title = Tr("CloseHubTitle"),
+						Content = Tr("CloseHubContent"),
+						Type = "critical",
+						AllowDontShowAgain = false,
+						ContinueText = Tr("CloseHubYes"),
+						CancelText = Tr("CloseHubNo"),
+						OnContinue = function()
+							-- destroys only THIS window (its own ScreenGui, connections, blur and key bindings)
+							LV.DestroyInstanceCleanly()
+						end,
+					})
 				end,
 			})
 		end
