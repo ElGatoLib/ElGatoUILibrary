@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V4.93
+-- ELGATO UI LIBRARY - V4.94
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -8734,9 +8734,15 @@ end
 
 -- ==========================================
 -- FLOATING BUTTON (hide / show the window; recommended for mobile, also works on PC)
--- Window:FloatingButton({ Image = ElGatoUI("rbxassetid://ID"), Size = 52, Position = UDim2, Visible = true })
+-- Window:FloatingButton({
+--     Image = ElGatoUI("rbxassetid://ID"),
+--     Size = 52, Position = UDim2, Visible = true,
+--     Shape = "Square",          -- "Square" or "Circle"
+--     CornerIntensity = 0.6,     -- 0 (sharp) to 1 (fully round). ONLY used by the square; the circle ignores it
+--     Animated = true,           -- floats up and down in a wave with soft ripples
+-- })
 -- Drag it anywhere on the screen (SoftDrag); a short tap / click hides or shows the window.
--- Returns { Show, Hide, Toggle, SetImage, Destroy, Button }.
+-- Returns { Show, Hide, Toggle, SetImage, SetShape, SetCornerIntensity, SetAnimated, Destroy, Button }.
 -- ==========================================
 local ActiveFloatingButton: any = nil
 
@@ -8788,9 +8794,62 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 	Img.ZIndex = 901
 	Img.Parent = Btn
 
+	-- Shape: "Square" (rounded square, CornerIntensity sets how round) or "Circle" (CornerIntensity does not apply).
+	-- Corners use Scale, so the radius follows the size of whatever it is on (image, ripples).
+	local shape = string.lower(tostring(FbConfig.Shape or "square")) == "circle" and "Circle" or "Square"
+	local cornerIntensity = math.clamp(tonumber(FbConfig.CornerIntensity or FbConfig.SquareIntensity) or 0.6, 0, 1)
+	local animated = FbConfig.Animated ~= false
+
+	local function CornerScale(): number
+		if shape == "Circle" then
+			return 0.5
+		end
+		return cornerIntensity * 0.5 -- 0 = sharp corners, 1 = fully round
+	end
+
 	local imgCorner = Instance.new("UICorner")
-	imgCorner.CornerRadius = UDim.new(0, math.floor(SIZE * 0.3)) -- noticeable but not too round
+	imgCorner.CornerRadius = UDim.new(CornerScale(), 0)
 	imgCorner.Parent = Img
+
+	-- Ripples: two soft rings that grow out of the button and fade (the "wave"), behind the image
+	local rings: { { Frame: Frame, Stroke: UIStroke, Corner: UICorner } } = {}
+	for i = 1, 2 do
+		local ring = Instance.new("Frame")
+		ring.Name = "Ripple" .. i
+		ring.AnchorPoint = Vector2.new(0.5, 0.5)
+		ring.Position = UDim2.fromScale(0.5, 0.5)
+		ring.Size = UDim2.fromScale(1, 1)
+		ring.BackgroundTransparency = 1
+		ring.BorderSizePixel = 0
+		ring.Active = false
+		ring.ZIndex = 900
+		ring.Parent = Btn
+		local ringCorner = Instance.new("UICorner")
+		ringCorner.CornerRadius = UDim.new(CornerScale(), 0)
+		ringCorner.Parent = ring
+		local ringStroke = Instance.new("UIStroke")
+		ringStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		ringStroke.Thickness = 2
+		ringStroke.Color = ThemeState.AccentLine
+		ringStroke.Transparency = 1
+		ringStroke.Parent = ring
+		rings[i] = { Frame = ring, Stroke = ringStroke, Corner = ringCorner }
+	end
+	LV.BindTheme(function()
+		for _, r in ipairs(rings) do
+			if r.Frame.Parent then
+				r.Stroke.Color = ThemeState.AccentLine
+			end
+		end
+	end)
+
+	local function ApplyShape()
+		local c = UDim.new(CornerScale(), 0)
+		imgCorner.CornerRadius = c
+		for _, r in ipairs(rings) do
+			r.Corner.CornerRadius = c
+		end
+	end
 
 	local function SetImage(raw: any)
 		local direct = ImageKit.Normalize(raw)
@@ -8845,6 +8904,22 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 			curPos = targetPos
 		end
 		Btn.Position = UDim2.fromOffset(math.floor(curPos.X + 0.5), math.floor(curPos.Y + 0.5))
+
+		-- Wave: the image floats up and down (two sines, so it is not a flat back-and-forth) and the ripples
+		-- grow and fade out. It is a little calmer while the window is open and stronger while it is hidden.
+		if animated then
+			local tt = os.clock()
+			local strength = LV.isHidden and 1 or 0.6
+			local bob = (math.sin(tt * 2.2) + 0.3 * math.sin(tt * 4.6 + 1.3)) * SIZE * 0.065 * strength
+			Img.Position = UDim2.new(0.5, 0, 0.5, bob)
+			for i, r in ipairs(rings) do
+				local p = ((tt / 2.8) + (i - 1) * 0.5) % 1
+				local grow = 1 + 0.45 * p
+				r.Frame.Size = UDim2.fromScale(grow, grow)
+				r.Frame.Position = UDim2.new(0.5, 0, 0.5, bob)
+				r.Stroke.Transparency = 1 - (1 - p) * 0.55 * strength
+			end
+		end
 	end))
 	Track(LV.ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 		targetPos = ClampPos(targetPos)
@@ -8936,6 +9011,27 @@ function WindowFunctions:FloatingButton(FbConfig: any)
 			Btn.Visible = not Btn.Visible
 		end,
 		SetImage = SetImage,
+		-- "Square" or "Circle"
+		SetShape = function(newShape: any)
+			shape = string.lower(tostring(newShape or "")) == "circle" and "Circle" or "Square"
+			ApplyShape()
+		end,
+		-- 0 to 1. Only changes the square; with the circle shape nothing changes
+		SetCornerIntensity = function(n: any)
+			cornerIntensity = math.clamp(tonumber(n) or cornerIntensity, 0, 1)
+			ApplyShape()
+		end,
+		SetAnimated = function(on: any)
+			animated = on == true
+			if not animated then
+				Img.Position = UDim2.fromScale(0.5, 0.5)
+				for _, r in ipairs(rings) do
+					r.Frame.Size = UDim2.fromScale(1, 1)
+					r.Frame.Position = UDim2.fromScale(0.5, 0.5)
+					r.Stroke.Transparency = 1
+				end
+			end
+		end,
 		Destroy = function()
 			for _, c in ipairs(fbConns) do
 				pcall(function()
