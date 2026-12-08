@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V4.94
+-- ELGATO UI LIBRARY - V4.95
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -12767,6 +12767,30 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		-- WINDOW SUB-TAB: window settings (all of them are saved in the selected config)
 		-- ==========================================
 		if windowSub then
+			-- Window hide/show key (saved inside each config as "WindowKeybind")
+			local windowKeyPicker = windowSub:CreateKeybind({
+				Name = Tr("WindowKeybindLabel"),
+				Flag = "__WindowKeybind",
+				Icon = "keyboard",
+				Default = LV.ToggleCombo,
+				AllowNone = false,
+				Description = Tr("WindowKeybindDesc"),
+				_IsSystemKeybind = true,
+				Callback = function(newKey)
+					if newKey and WindowFunctions:SetWindowKeybind(newKey) then
+						WindowFunctions:Notify({
+							Title = Tr("KeybindChanged"),
+							Content = Tr("KeybindChangedContent", LV.ComboToString(LV.ToggleCombo, " + ")),
+							Duration = 2.5,
+						})
+					end
+				end,
+			})
+			-- If the key changes from code or when loading a config, the selector updates itself
+			WindowKeybindListeners[#WindowKeybindListeners + 1] = function(key)
+				windowKeyPicker.Set(key, false)
+			end
+
 			windowSub:CreateToggle({
 				Name = Tr("WinBlur"),
 				Flag = "__Window_Blur",
@@ -12835,30 +12859,6 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				Title = Tr("CreateConfigHeader", LV.ExecutorInfo.RawName),
 				Content = "Path: " .. LV.GetConfigsRootPath(),
 			})
-
-			-- Window hide/show key (saved inside each config as "WindowKeybind")
-			local windowKeyPicker = cfgSub:CreateKeybind({
-				Name = Tr("WindowKeybindLabel"),
-				Flag = "__WindowKeybind",
-				Icon = "keyboard",
-				Default = LV.ToggleCombo,
-				AllowNone = false,
-				Description = Tr("WindowKeybindDesc"),
-				_IsSystemKeybind = true,
-				Callback = function(newKey)
-					if newKey and WindowFunctions:SetWindowKeybind(newKey) then
-						WindowFunctions:Notify({
-							Title = Tr("KeybindChanged"),
-							Content = Tr("KeybindChangedContent", LV.ComboToString(LV.ToggleCombo, " + ")),
-							Duration = 2.5,
-						})
-					end
-				end,
-			})
-			-- If the key changes from code or when loading a config, the selector updates itself
-			WindowKeybindListeners[#WindowKeybindListeners + 1] = function(key)
-				windowKeyPicker.Set(key, false)
-			end
 
 			local newCfgBox = cfgSub:CreateTextBox({
 				Name = Tr("CreateConfigLabel"),
