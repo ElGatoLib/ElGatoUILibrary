@@ -1,19 +1,6 @@
 -- ===========================
 -- ELGATO UI LIBRARY - V4.98
 -- ===========================
--- Cambios V4.98:
---   * Cambio de tab (y de sub-tab): antes de la animación de entrada en escalera, los elementos del tab que estaba
---     seleccionado hacen una animación rápida de desaparición (se deslizan hacia la izquierda, casi en simultáneo, ~0.25 s).
---     Recién después se muestra el tab nuevo y sus elementos aparecen uno tras otro como siempre.
---     Solo aplica a los clics del usuario (sidebar, tarjeta de usuario, sub-tabs); Tab:Select() / el buscador siguen siendo instantáneos.
---     Si hacés clic en otro tab mientras uno se está yendo, el cambio se reorienta; si volvés al mismo tab, sus elementos regresan.
---     Se respeta el toggle "Animación de elementos" (apagado = sin ninguna animación, como antes).
--- Cambios V4.97:
---   * Settings > Window: divider debajo de lo que ya había y nuevos ajustes "Snow Fall":
---     toggle (nieve cayendo SOLO en el fondo de todo el MainFrame, detrás de la UI), slider de velocidad de caída
---     y color picker (con alpha) para el color de la nieve. Se guardan en las configs
---     (Flags __Window_SnowFall, __Window_SnowSpeed y __Window_SnowColor).
--- ===========================
 
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -10714,15 +10701,16 @@ do
 	end
 
 	-- ------------------------------------------
-	-- SALIDA RÁPIDA DEL TAB ANTERIOR (antes de que aparezca el tab nuevo)
-	-- Los elementos visibles del tab que se va se deslizan hacia la izquierda (mismo recorrido que la entrada, pero
-	-- rápido y casi en simultáneo). Cuando terminan se cambia la visibilidad y entra el tab nuevo en escalera.
+	-- DESAPARICIÓN RÁPIDA DEL TAB ANTERIOR (antes de que aparezca el tab nuevo)
+	-- Los elementos visibles del tab que se va (toggles, sliders, botones, etc.) se desvanecen con un fade rápido,
+	-- sin moverse. Cuando terminan se cambia la visibilidad y entra el tab nuevo en escalera.
+	-- El fade sube la transparencia de cada elemento (fondo, textos, imágenes y bordes) y al terminar
+	-- se restauran los valores originales (con el tab ya oculto).
 	-- ------------------------------------------
-	local EXIT_INFO = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-	local EXIT_STEP = 0.008 -- pausa mínima entre elementos al salir
-	local EXIT_MAX_STAGGER = 0.1 -- aunque haya muchos elementos, la salida entera dura ~0.25 s
+	local EXIT_TIME = 0.15 -- duración del fade de salida
 	local switchTokens: any = setmetatable({}, { __mode = "k" }) -- una transición pendiente por contenedor
 	local exitingRoots: any = setmetatable({}, { __mode = "k" })
+	local fadeStates: any = setmetatable({}, { __mode = "k" }) -- root -> { entries, t, conn }
 
 	local function ForEachSlotInner(root: Instance, fn: (Frame, GuiObject) -> ())
 		for _, d in ipairs(root:GetDescendants()) do
@@ -10735,10 +10723,90 @@ do
 		end
 	end
 
-	-- Deja todos los elementos del tab en su posición normal (el tab ya está oculto)
+	-- Guarda la transparencia original de un elemento y de todo lo que tiene adentro
+	local function CollectFadeEntries(inner: Instance, entries: { any }, seen: { [Instance]: boolean })
+		local function AddInst(o: Instance)
+			if seen[o] then
+				return
+			end
+			seen[o] = true
+			local function AddProp(prop: string)
+				local okRead, v = pcall(function()
+					return (o :: any)[prop]
+				end)
+				if okRead and type(v) == "number" and v < 0.99 then
+					entries[#entries + 1] = { Inst = o, Prop = prop, Orig = v }
+				end
+			end
+			if o:IsA("GuiObject") then
+				AddProp("BackgroundTransparency")
+				if o:IsA("TextLabel") or o:IsA("TextButton") or o:IsA("TextBox") then
+					AddProp("TextTransparency")
+				end
+				if o:IsA("ImageLabel") or o:IsA("ImageButton") then
+					AddProp("ImageTransparency")
+				end
+			elseif o:IsA("UIStroke") then
+				AddProp("Transparency")
+			end
+		end
+		AddInst(inner)
+		for _, d in ipairs(inner:GetDescendants()) do
+			AddInst(d)
+		end
+	end
+
+	-- t = 0: como es normalmente / t = 1: invisible
+	local function ApplyFade(entries: { any }, t: number)
+		for _, e in ipairs(entries) do
+			(e.Inst :: any)[e.Prop] = e.Orig + (1 - e.Orig) * t
+		end
+	end
+
+	local function StartFade(root: Instance, entries: { any }, fromT: number, toT: number, duration: number, onDone: (() -> ())?)
+		local st = fadeStates[root]
+		if st and st.conn then
+			st.conn:Disconnect()
+			st.conn = nil
+		end
+		st = st or {}
+		st.entries = entries
+		st.t = fromT
+		fadeStates[root] = st
+		local elapsed = 0
+		local conn: RBXScriptConnection
+		conn = RunService.Heartbeat:Connect(function(dt)
+			elapsed += dt
+			local a = math.clamp(elapsed / math.max(duration, 0.001), 0, 1)
+			local eased = a * (2 - a) -- arranca rápido y frena al final
+			st.t = fromT + (toT - fromT) * eased
+			ApplyFade(entries, st.t)
+			if a >= 1 then
+				conn:Disconnect()
+				if st.conn == conn then
+					st.conn = nil
+				end
+				if onDone then
+					onDone()
+				end
+			end
+		end)
+		st.conn = conn
+	end
+
+	-- Deja el tab como estaba (opacidad y posiciones originales). Se usa con el tab ya oculto.
 	local function ResetSlots(root: Instance?)
 		if not root then
 			return
+		end
+		local st = fadeStates[root]
+		if st then
+			if st.conn then
+				st.conn:Disconnect()
+				st.conn = nil
+			end
+			ApplyFade(st.entries, 0)
+			fadeStates[root] = nil
 		end
 		ForEachSlotInner(root, function(_, inner)
 			StopTween(inner)
@@ -10746,10 +10814,19 @@ do
 		end)
 	end
 
-	-- Hace volver los elementos que se estaban yendo (el usuario volvió a hacer clic en ese tab)
+	-- Los elementos que se estaban yendo reaparecen (el usuario volvió a hacer clic en ese tab)
 	local function RestoreSlots(root: Instance?)
 		if not root then
 			return
+		end
+		local st = fadeStates[root]
+		if st then
+			StartFade(root, st.entries, st.t, 0, EXIT_TIME * math.max(st.t, 0.2), function()
+				ApplyFade(st.entries, 0)
+				if fadeStates[root] == st then
+					fadeStates[root] = nil
+				end
+			end)
 		end
 		ForEachSlotInner(root, function(_, inner)
 			if inner.Position ~= REST then
@@ -10763,14 +10840,23 @@ do
 			onDone()
 			return
 		end
-		local exitTok = (root:GetAttribute("ElGatoExitToken") or 0) + 1
-		root:SetAttribute("ElGatoExitToken", exitTok)
 		-- si todavía estaba entrando, se frena esa entrada
 		root:SetAttribute("ElGatoEntranceToken", (root:GetAttribute("ElGatoEntranceToken") or 0) + 1)
 		root:SetAttribute("ElGatoEntrancePending", nil)
 
-		local rootX = root.AbsolutePosition.X
-		local k = 0
+		-- ya se estaba desvaneciendo (clics rápidos): sigue desde donde estaba
+		local st = fadeStates[root]
+		if st and st.entries then
+			if st.t >= 0.999 then
+				onDone()
+			else
+				StartFade(root, st.entries, st.t, 1, EXIT_TIME * (1 - st.t), onDone)
+			end
+			return
+		end
+
+		local entries: { any } = {}
+		local seen: { [Instance]: boolean } = {}
 		ForEachSlotInner(root, function(d, inner)
 			-- 1) ¿se ve? (ni el slot ni sus contenedores hasta root están ocultos)
 			local shown = true
@@ -10796,34 +10882,14 @@ do
 				end
 				a = a.Parent
 			end
-
-			local x0 = math.max(0, d.AbsolutePosition.X - rootX)
-			local w = math.max(d.AbsoluteSize.X, 200)
-			local target = UDim2.new(0, -(w + x0 + 30), 0, 0)
-			local delayT = math.min(k * EXIT_STEP, EXIT_MAX_STAGGER)
-			k += 1
-			local function Go()
-				if root:GetAttribute("ElGatoExitToken") ~= exitTok or not inner.Parent then
-					return
-				end
-				StopTween(inner)
-				local tw = TweenService:Create(inner, EXIT_INFO, { Position = target })
-				runningTweens[inner] = tw
-				tw:Play()
-			end
-			if delayT <= 0 then
-				Go()
-			else
-				task.delay(delayT, Go)
-			end
+			CollectFadeEntries(inner, entries, seen)
 		end)
 
-		if k == 0 then
+		if #entries == 0 then
 			onDone()
 			return
 		end
-		local total = math.min((k - 1) * EXIT_STEP, EXIT_MAX_STAGGER) + EXIT_INFO.Time + 0.02
-		task.delay(total, onDone)
+		StartFade(root, entries, 0, 1, EXIT_TIME, onDone)
 	end
 
 	-- Sale el tab anterior -> swap() cambia la visibilidad -> entra el tab nuevo en escalera.
@@ -10852,7 +10918,6 @@ do
 		if not ex then
 			return
 		end
-		ex:SetAttribute("ElGatoExitToken", (ex:GetAttribute("ElGatoExitToken") or 0) + 1)
 		if ex == keepRoot then
 			RestoreSlots(ex)
 		else
