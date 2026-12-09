@@ -1,6 +1,8 @@
 -- ===========================
--- ELGATO UI LIBRARY - V4.95
+-- ELGATO UI LIBRARY - V4.96
 -- ===========================
+-- V4.96: fullscreen: the dark MainFrame background now also fills the strip missing at the top of the screen
+--        (the Roblox top bar inset), with the same CornerUI as the MainFrame (it follows the corner tween)
 
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -8777,6 +8779,93 @@ do
 			ApplyFullscreenLayout(false)
 		end
 	end))
+
+	-- ==========================================
+	-- TOP STRIP FILL (fullscreen)
+	-- The ScreenGui can start below the Roblox top bar, so a fullscreen MainFrame (placed at 0, 0) leaves that
+	-- strip at the top of the screen uncovered. This fills it with the same dark window background and the
+	-- same CornerUI as the MainFrame (it follows the corner tween). It only exists while fullscreen, it fades with
+	-- the window and, if the ScreenGui already starts at the very top of the screen, it ends up off screen (harmless).
+	-- ==========================================
+	do
+		local TopFill = Instance.new("Frame")
+		TopFill.Name = "FullscreenTopFill"
+		TopFill.BackgroundTransparency = 1
+		TopFill.BorderSizePixel = 0
+		TopFill.ClipsDescendants = true -- only the top strip of the body is visible (its bottom edge stays square)
+		TopFill.Active = false
+		TopFill.Visible = false
+		TopFill.ZIndex = 0
+		TopFill.Parent = LV.ScreenGui
+
+		local FillBody = Instance.new("Frame")
+		FillBody.Name = "FullscreenTopFillBody"
+		FillBody.Position = UDim2.new(0, 0, 0, 0)
+		FillBody.BackgroundColor3 = ThemeState.WindowBg
+		FillBody.BorderSizePixel = 0
+		FillBody.Active = false
+		FillBody.ZIndex = 0
+		FillBody.Parent = TopFill
+
+		local FillCorner = Instance.new("UICorner")
+		FillCorner.CornerRadius = LV.MainCorner.CornerRadius
+		FillCorner.Parent = FillBody
+		LV.TrackConn(LV.MainCorner:GetPropertyChangedSignal("CornerRadius"):Connect(function()
+			FillCorner.CornerRadius = LV.MainCorner.CornerRadius
+		end))
+
+		LV.BindTheme(function()
+			FillBody.BackgroundColor3 = ThemeState.WindowBg
+		end)
+
+		-- Height of the missing strip: same rule as the pointer offset (ScreenGui origin offset, else the top bar inset)
+		local function GetStripHeight(): number
+			local h = LV.GetGuiOriginOffset().Y
+			if h <= 0 then
+				local okInset, inset = pcall(function()
+					return game:GetService("GuiService"):GetGuiInset()
+				end)
+				if okInset and typeof(inset) == "Vector2" then
+					h = inset.Y
+				end
+			end
+			return math.max(0, math.floor(h + 0.5))
+		end
+
+		local fillAlpha = 0 -- 0 = not shown, 1 = fully shown (smooth in / out)
+		LV.TrackConn(RunService.RenderStepped:Connect(function(dt)
+			if not LV.MainFrame or not LV.MainFrame.Parent then
+				return
+			end
+			local wanted = LV.resizingState.fullscreen and LV.MainFrame.Visible and not LV.isHidden
+			fillAlpha += ((wanted and 1 or 0) - fillAlpha) * math.clamp(1 - math.exp(-16 * dt), 0, 1)
+			if fillAlpha < 0.01 then
+				fillAlpha = 0
+				if TopFill.Visible then
+					TopFill.Visible = false
+				end
+				return
+			end
+
+			local strip = GetStripHeight()
+			if strip <= 0 then
+				TopFill.Visible = false
+				return
+			end
+			local a = LV.MainFrame.AbsolutePosition
+			local sz = LV.MainFrame.AbsoluteSize
+			-- strip above the window (+1 px of overlap so there is no seam), same width as the window
+			TopFill.Position = UDim2.fromOffset(math.floor(a.X + 0.5), math.floor(a.Y + 0.5) - strip)
+			TopFill.Size = UDim2.fromOffset(math.ceil(sz.X), strip + 1)
+			FillBody.Size = UDim2.new(1, 0, 0, strip + 1 + 80) -- taller than the strip so only the top corners are rounded
+			TopFill.Visible = true
+
+			-- same look as the MainFrame background (window color + window alpha), fading with the window
+			local base = LV.ComputeAlphaTransparency(0, ThemeAlphaState.WindowBg)
+			local groupT = math.clamp(LV.MainFrame.GroupTransparency, 0, 1)
+			FillBody.BackgroundTransparency = 1 - (1 - base) * (1 - groupT) * fillAlpha
+		end))
+	end
 
 	function WindowFunctions:SetFullscreen(v: boolean)
 		SetFullscreen(v == true)
