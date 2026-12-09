@@ -1,5 +1,18 @@
 -- ===========================
--- ELGATO UI LIBRARY - V4.97
+-- ELGATO UI LIBRARY - V4.98
+-- ===========================
+-- Cambios V4.98:
+--   * Cambio de tab (y de sub-tab): antes de la animación de entrada en escalera, los elementos del tab que estaba
+--     seleccionado hacen una animación rápida de desaparición (se deslizan hacia la izquierda, casi en simultáneo, ~0.25 s).
+--     Recién después se muestra el tab nuevo y sus elementos aparecen uno tras otro como siempre.
+--     Solo aplica a los clics del usuario (sidebar, tarjeta de usuario, sub-tabs); Tab:Select() / el buscador siguen siendo instantáneos.
+--     Si hacés clic en otro tab mientras uno se está yendo, el cambio se reorienta; si volvés al mismo tab, sus elementos regresan.
+--     Se respeta el toggle "Animación de elementos" (apagado = sin ninguna animación, como antes).
+-- Cambios V4.97:
+--   * Settings > Window: divider debajo de lo que ya había y nuevos ajustes "Snow Fall":
+--     toggle (nieve cayendo SOLO en el fondo de todo el MainFrame, detrás de la UI), slider de velocidad de caída
+--     y color picker (con alpha) para el color de la nieve. Se guardan en las configs
+--     (Flags __Window_SnowFall, __Window_SnowSpeed y __Window_SnowColor).
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -7281,7 +7294,7 @@ end))
 
 LV.showUserCard = type(UserConfig) == "table" and UserConfig.Enabled == true
 local UserCardRefs: any = nil -- references to the user card (used by the profile tab)
-local OpenUserProfileTab: (() -> ())? = nil -- assigned further below
+local OpenUserProfileTab: ((boolean?) -> ())? = nil -- assigned further below (true = con animación de salida/entrada)
 local UserProfileEntry: any = nil -- profile tab entry (to highlight the card when it is active)
 local userCardHeight = LV.showUserCard and 56 or 0
 local sidebarBottomMargin = LV.showUserCard and (userCardHeight + 24) or 16
@@ -7411,7 +7424,7 @@ if LV.showUserCard then
 			UserConfig.Callback()
 		end
 		if OpenUserProfileTab and not LV.IsBlockedByOverlay(UserCard) then
-			OpenUserProfileTab()
+			OpenUserProfileTab(true)
 		end
 	end)
 end
@@ -10700,9 +10713,202 @@ do
 		end))
 	end
 
+	-- ------------------------------------------
+	-- SALIDA RÁPIDA DEL TAB ANTERIOR (antes de que aparezca el tab nuevo)
+	-- Los elementos visibles del tab que se va se deslizan hacia la izquierda (mismo recorrido que la entrada, pero
+	-- rápido y casi en simultáneo). Cuando terminan se cambia la visibilidad y entra el tab nuevo en escalera.
+	-- ------------------------------------------
+	local EXIT_INFO = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	local EXIT_STEP = 0.008 -- pausa mínima entre elementos al salir
+	local EXIT_MAX_STAGGER = 0.1 -- aunque haya muchos elementos, la salida entera dura ~0.25 s
+	local switchTokens: any = setmetatable({}, { __mode = "k" }) -- una transición pendiente por contenedor
+	local exitingRoots: any = setmetatable({}, { __mode = "k" })
+
+	local function ForEachSlotInner(root: Instance, fn: (Frame, GuiObject) -> ())
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("Frame") and d:GetAttribute("ElGatoSlot") then
+				local inner = d:FindFirstChildWhichIsA("GuiObject")
+				if inner then
+					fn(d, inner)
+				end
+			end
+		end
+	end
+
+	-- Deja todos los elementos del tab en su posición normal (el tab ya está oculto)
+	local function ResetSlots(root: Instance?)
+		if not root then
+			return
+		end
+		ForEachSlotInner(root, function(_, inner)
+			StopTween(inner)
+			inner.Position = REST
+		end)
+	end
+
+	-- Hace volver los elementos que se estaban yendo (el usuario volvió a hacer clic en ese tab)
+	local function RestoreSlots(root: Instance?)
+		if not root then
+			return
+		end
+		ForEachSlotInner(root, function(_, inner)
+			if inner.Position ~= REST then
+				Reveal(inner)
+			end
+		end)
+	end
+
+	local function ExitPage(root: GuiObject, onDone: () -> ())
+		if not Enabled() or not root or not root.Parent then
+			onDone()
+			return
+		end
+		local exitTok = (root:GetAttribute("ElGatoExitToken") or 0) + 1
+		root:SetAttribute("ElGatoExitToken", exitTok)
+		-- si todavía estaba entrando, se frena esa entrada
+		root:SetAttribute("ElGatoEntranceToken", (root:GetAttribute("ElGatoEntranceToken") or 0) + 1)
+		root:SetAttribute("ElGatoEntrancePending", nil)
+
+		local rootX = root.AbsolutePosition.X
+		local k = 0
+		ForEachSlotInner(root, function(d, inner)
+			-- 1) ¿se ve? (ni el slot ni sus contenedores hasta root están ocultos)
+			local shown = true
+			local p: Instance? = d
+			while p and p ~= root do
+				if p:IsA("GuiObject") and not p.Visible then
+					shown = false
+					break
+				end
+				p = p.Parent
+			end
+			if not shown then
+				return
+			end
+			-- 2) ¿está fuera de la vista? (debajo del scroll o dentro de una sección cerrada): no se anima
+			local top = d.AbsolutePosition.Y
+			local a: Instance? = d.Parent
+			while a do
+				if a:IsA("GuiObject") and a.ClipsDescendants then
+					if top >= a.AbsolutePosition.Y + a.AbsoluteSize.Y then
+						return
+					end
+				end
+				a = a.Parent
+			end
+
+			local x0 = math.max(0, d.AbsolutePosition.X - rootX)
+			local w = math.max(d.AbsoluteSize.X, 200)
+			local target = UDim2.new(0, -(w + x0 + 30), 0, 0)
+			local delayT = math.min(k * EXIT_STEP, EXIT_MAX_STAGGER)
+			k += 1
+			local function Go()
+				if root:GetAttribute("ElGatoExitToken") ~= exitTok or not inner.Parent then
+					return
+				end
+				StopTween(inner)
+				local tw = TweenService:Create(inner, EXIT_INFO, { Position = target })
+				runningTweens[inner] = tw
+				tw:Play()
+			end
+			if delayT <= 0 then
+				Go()
+			else
+				task.delay(delayT, Go)
+			end
+		end)
+
+		if k == 0 then
+			onDone()
+			return
+		end
+		local total = math.min((k - 1) * EXIT_STEP, EXIT_MAX_STAGGER) + EXIT_INFO.Time + 0.02
+		task.delay(total, onDone)
+	end
+
+	-- Sale el tab anterior -> swap() cambia la visibilidad -> entra el tab nuevo en escalera.
+	-- key: contenedor de las páginas (cada contenedor tiene su propia transición pendiente)
+	local function Transition(key: Instance, prevRoot: GuiObject, nextRoot: GuiObject, swap: () -> ())
+		switchTokens[key] = (switchTokens[key] or 0) + 1
+		local token = switchTokens[key]
+		exitingRoots[key] = prevRoot
+		ExitPage(prevRoot, function()
+			if switchTokens[key] ~= token then
+				return -- hubo otro clic mientras salía: esta transición quedó vieja
+			end
+			exitingRoots[key] = nil
+			swap()
+			ResetSlots(prevRoot)
+			PlayEntrance(nextRoot)
+		end)
+	end
+
+	-- Cancela la transición pendiente. Si el tab que se estaba yendo es keepRoot, sus elementos vuelven animados;
+	-- si no, quedan en su lugar (ese tab se va a ocultar igual).
+	local function CancelTransition(key: Instance, keepRoot: Instance?)
+		switchTokens[key] = (switchTokens[key] or 0) + 1
+		local ex = exitingRoots[key]
+		exitingRoots[key] = nil
+		if not ex then
+			return
+		end
+		ex:SetAttribute("ElGatoExitToken", (ex:GetAttribute("ElGatoExitToken") or 0) + 1)
+		if ex == keepRoot then
+			RestoreSlots(ex)
+		else
+			ResetSlots(ex)
+		end
+	end
+
+	-- Selecciona una página de LV.PagesContainer.
+	-- animated == true (clic del usuario): sale el tab anterior y después entra el nuevo.
+	-- Si no (Tab:Select(), buscador, código): cambio instantáneo + entrada en escalera, como siempre.
+	local function SelectPage(target: GuiObject, animated: any)
+		local container = LV.PagesContainer
+		local wasVisible = target.Visible
+		if wasVisible then
+			-- ya está visible: si se estaba yendo (clic rápido en otro tab), vuelve
+			CancelTransition(container, target)
+		end
+		if animated == true and not wasVisible and Enabled() then
+			local prev: GuiObject? = nil
+			for _, child in ipairs(container:GetChildren()) do
+				if child:IsA("ScrollingFrame") and child.Visible and child ~= target then
+					prev = child
+					break
+				end
+			end
+			if prev then
+				Transition(container, prev, target, function()
+					for _, child in ipairs(container:GetChildren()) do
+						if child:IsA("ScrollingFrame") then
+							child.Visible = (child == target)
+						end
+					end
+				end)
+				return
+			end
+		end
+		if not wasVisible then
+			CancelTransition(container, target)
+		end
+		for _, child in ipairs(container:GetChildren()) do
+			if child:IsA("ScrollingFrame") then
+				child.Visible = false
+			end
+		end
+		target.Visible = true
+		if not wasVisible then
+			PlayEntrance(target)
+		end
+	end
+
 	WindowFunctions._ElementAnim = {
 		Observe = Observe,
 		Play = PlayEntrance,
+		SelectPage = SelectPage,
+		Transition = Transition,
+		CancelTransition = CancelTransition,
 	}
 end
 
@@ -12844,15 +13050,18 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			RefreshButtonColors(true)
 		end
 
-		local function ActivateSubTab(chosenName: string, animate: boolean?)
+		-- deferPages = true: solo se mueven la línea y los colores; las páginas se cambian después de la animación de salida
+		local function ActivateSubTab(chosenName: string, animate: boolean?, deferPages: boolean?)
 			activeSubName = chosenName
 			PlaceIndicators(animate == true)
 			RefreshButtonColors(animate == true)
 			if hoveredBtn and FindButton(chosenName) == hoveredBtn then
 				PlayBar(hoverPill, FADE_INFO, { BackgroundTransparency = 1 }, "fade")
 			end
-			for k, pageFrame in pairs(subTabPages) do
-				pageFrame.Visible = (k == chosenName)
+			if deferPages ~= true then
+				for k, pageFrame in pairs(subTabPages) do
+					pageFrame.Visible = (k == chosenName)
+				end
 			end
 		end
 
@@ -12914,10 +13123,30 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 
 			sBtn.MouseButton1Click:Connect(function()
 				if not LV.IsBlockedByOverlay(sBtn) then
-					local changed = (activeSubName ~= sName)
-					ActivateSubTab(sName, true)
-					if changed then
-						WindowFunctions._ElementAnim.Play(subPage)
+					if subPage.Visible then
+						-- ya se está viendo (o se estaba yendo por un clic rápido en otro sub-tab): vuelve
+						ActivateSubTab(sName, true)
+						WindowFunctions._ElementAnim.CancelTransition(multiContentHolder, subPage)
+					else
+						local prevPage: GuiObject? = nil
+						for _, pf in pairs(subTabPages) do
+							if pf.Visible and pf ~= subPage then
+								prevPage = pf
+								break
+							end
+						end
+						if prevPage then
+							-- la línea y los colores cambian ya; sale el sub-tab anterior y después entra este
+							ActivateSubTab(sName, true, true)
+							WindowFunctions._ElementAnim.Transition(multiContentHolder, prevPage, subPage, function()
+								for k, pageFrame in pairs(subTabPages) do
+									pageFrame.Visible = (k == sName)
+								end
+							end)
+						else
+							ActivateSubTab(sName, true)
+							WindowFunctions._ElementAnim.Play(subPage)
+						end
 					end
 				end
 			end)
@@ -13046,28 +13275,23 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		end
 	end)
 
-	local function SelectThisTab()
+	-- animated == true solo cuando el usuario hace clic en el tab (sale el anterior y después entra este).
+	-- Tab:Select(), el buscador y el resto del código lo llaman sin argumentos: cambio instantáneo como antes.
+	local function SelectThisTab(animated: any)
 		if LV.IsBlockedByOverlay(TabButton) then
 			return
 		end
-		local wasVisible = TabPage.Visible
-		for _, child in ipairs(LV.PagesContainer:GetChildren()) do
-			if child:IsA("ScrollingFrame") then
-				child.Visible = false
-			end
-		end
-		TabPage.Visible = true
 		LV.RefreshTabButtonColors(TabButton)
-		if not wasVisible then
-			WindowFunctions._ElementAnim.Play(TabPage)
-		end
+		WindowFunctions._ElementAnim.SelectPage(TabPage, animated)
 	end
 
 	LV.ApplyHoverBrighten(TabButton, TabButton, function()
 		return tabEntry.IsActive and BrightenColor(ThemeState.SidebarCard, 0.14) or ThemeState.SidebarCard
 	end, 0.15, 0.15)
 
-	TabButton.MouseButton1Click:Connect(SelectThisTab)
+	TabButton.MouseButton1Click:Connect(function()
+		SelectThisTab(true)
+	end)
 
 	local TabFunctions: { [string]: any } = {
 		Page = TabPage,
@@ -13757,18 +13981,9 @@ if LV.showUserCard and UserCardRefs and UserConfig.ProfileTab ~= false then
 
 	UserProfileEntry = profileEntry -- the user card is highlighted when its tab is active
 
-	local function SelectProfileTab()
-		local wasVisible = ProfilePage.Visible
-		for _, child in ipairs(LV.PagesContainer:GetChildren()) do
-			if child:IsA("ScrollingFrame") then
-				child.Visible = false
-			end
-		end
-		ProfilePage.Visible = true
+	local function SelectProfileTab(animated: any)
 		LV.RefreshTabButtonColors(userCardBtn)
-		if not wasVisible then
-			WindowFunctions._ElementAnim.Play(ProfilePage)
-		end
+		WindowFunctions._ElementAnim.SelectPage(ProfilePage, animated)
 	end
 	OpenUserProfileTab = SelectProfileTab
 
