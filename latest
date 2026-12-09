@@ -1,8 +1,6 @@
 -- ===========================
--- ELGATO UI LIBRARY - V4.96
+-- ELGATO UI LIBRARY - V4.97
 -- ===========================
--- V4.96: fullscreen: the dark MainFrame background now also fills the strip missing at the top of the screen
---        (the Roblox top bar inset), with the same CornerUI as the MainFrame (it follows the corner tween)
 
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -89,6 +87,10 @@ WinTransparency = "Transparencia de la ventana (%)",
 WinElemAnim = "Animación de elementos",
 WinElemAnimDesc = "Los elementos de cada tab aparecen uno tras otro al abrirlo.",
 WinHeader = "Configuración de la ventana",
+WinSnow = "Snow Fall",
+WinSnowDesc = "Nieve cayendo en el fondo de la ventana (detrás de la interfaz).",
+WinSnowSpeed = "Velocidad de la nieve",
+WinSnowColor = "Color de la nieve",
 WinDestroy = "Cerrar Hub",
 CloseHubTitle = "¿Cerrar Hub?",
 CloseHubContent = "Se va a cerrar este hub por completo. Para volver a abrirlo tenés que ejecutar el script otra vez.",
@@ -266,6 +268,10 @@ WinTransparency = "Window transparency (%)",
 WinElemAnim = "Element animation",
 WinElemAnimDesc = "The elements of each tab appear one after another when it opens.",
 WinHeader = "Window settings",
+WinSnow = "Snow Fall",
+WinSnowDesc = "Snow falling in the window background (behind the interface).",
+WinSnowSpeed = "Snow speed",
+WinSnowColor = "Snow color",
 WinDestroy = "Close Hub",
 CloseHubTitle = "Close Hub?",
 CloseHubContent = "This hub will be closed completely. Run the script again to open it back up.",
@@ -3305,6 +3311,181 @@ LV.BindTheme(function()
 	LV.MainFrame.BackgroundTransparency = hasWindowImg and 1 or windowTransp
 	LV.MainStroke.Color = BrightenColor(ThemeState.WindowBg, 0.25)
 end)
+
+-- ==========================================
+-- SNOW FALL: nieve cayendo SOLO en el fondo de todo el MainFrame (detrás de la UI)
+-- Capa "SnowFallLayer" con ZIndex 2: encima del fondo y del brillo, debajo de BodyContainer (sidebar, tabs, tarjetas).
+-- Se maneja desde Settings > Window (toggle + velocidad + color). Devuelve un controlador:
+--   snow.SetEnabled(bool) / snow.SetSpeed(1..100) / snow.SetColor(Color3, alpha) / snow.IsEnabled()
+-- ==========================================
+function LV.CreateSnowFall()
+	local snow: any = {}
+	local enabled = false
+	local speedValue = 25 -- caída en px/s = speedValue * 2
+	local flakeColor = Color3.fromRGB(255, 255, 255)
+	local flakeAlpha = 1
+	local layer: Frame? = nil
+	local flakes: { any } = {}
+	local swayClock = 0
+	local rng = Random.new()
+
+	local function FlakeTransparency(base: number): number
+		return 1 - (1 - base) * flakeAlpha
+	end
+
+	-- Tamaño de la capa en unidades locales (descuenta el UIScale de la ventana)
+	local function GetLayerSize(): (number, number)
+		if not layer then
+			return 0, 0
+		end
+		local sc = LV.MainScale and LV.MainScale.Scale or 1
+		if sc <= 0.01 then
+			sc = 1
+		end
+		return layer.AbsoluteSize.X / sc, layer.AbsoluteSize.Y / sc
+	end
+
+	local function AddFlake(h: number)
+		if not layer then
+			return
+		end
+		local size = rng:NextInteger(2, 5)
+		local baseTransp = rng:NextNumber(0.12, 0.5)
+		local f = Instance.new("Frame")
+		f.Name = "Flake"
+		f.AnchorPoint = Vector2.new(0.5, 0)
+		f.Size = UDim2.fromOffset(size, size)
+		f.BackgroundColor3 = flakeColor
+		f.BackgroundTransparency = FlakeTransparency(baseTransp)
+		f.BorderSizePixel = 0
+		f.Active = false
+		f.ZIndex = 2
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = f
+		f.Parent = layer
+		flakes[#flakes + 1] = {
+			Frame = f,
+			X = rng:NextNumber(),
+			Y = rng:NextNumber(-10, math.max(h, 1)),
+			Size = size,
+			Speed = (0.55 + size * 0.17) * rng:NextNumber(0.85, 1.15), -- los copos grandes (más cerca) caen más rápido
+			Amp = rng:NextNumber(3, 12),
+			Freq = rng:NextNumber(0.6, 1.6),
+			Phase = rng:NextNumber(0, math.pi * 2),
+			Base = baseTransp,
+		}
+	end
+
+	-- La cantidad de copos se ajusta al tamaño de la ventana
+	local function SyncCount()
+		local w, h = GetLayerSize()
+		if w <= 0 or h <= 0 then
+			return
+		end
+		local desired = math.clamp(math.floor(w * h / 6500), 35, 130)
+		while #flakes < desired do
+			AddFlake(h)
+		end
+		while #flakes > desired do
+			local fl = table.remove(flakes)
+			if fl and fl.Frame then
+				fl.Frame:Destroy()
+			end
+		end
+	end
+
+	local function EnsureLayer()
+		if layer and layer.Parent then
+			return
+		end
+		local f = Instance.new("Frame")
+		f.Name = "SnowFallLayer"
+		f.Size = UDim2.new(1, 0, 1, 0)
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		f.Active = false
+		f.ClipsDescendants = true
+		f.ZIndex = 2
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = LV.MainCorner.CornerRadius
+		corner.Parent = f
+		f.Parent = LV.MainFrame
+		f:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			if enabled then
+				SyncCount()
+			end
+		end)
+		layer = f
+	end
+
+	function snow.SetEnabled(v: boolean)
+		v = v == true
+		if v == enabled then
+			return
+		end
+		enabled = v
+		if v then
+			EnsureLayer()
+			SyncCount()
+		else
+			table.clear(flakes)
+			if layer then
+				layer:Destroy()
+				layer = nil
+			end
+		end
+	end
+
+	function snow.SetSpeed(v: any)
+		speedValue = math.clamp(tonumber(v) or 25, 1, 100)
+	end
+
+	function snow.SetColor(color: Color3, alpha: number?)
+		if typeof(color) == "Color3" then
+			flakeColor = color
+		end
+		flakeAlpha = math.clamp(tonumber(alpha) or 1, 0, 1)
+		for _, fl in ipairs(flakes) do
+			fl.Frame.BackgroundColor3 = flakeColor
+			fl.Frame.BackgroundTransparency = FlakeTransparency(fl.Base)
+		end
+	end
+
+	function snow.IsEnabled(): boolean
+		return enabled
+	end
+
+	-- Un solo loop por ventana (se desconecta al cerrar el hub). Se pausa si la ventana está oculta.
+	LV.TrackConn(RunService.Heartbeat:Connect(function(dt)
+		if not enabled or not layer or not layer.Parent then
+			return
+		end
+		if LV.isHidden or not LV.MainFrame.Visible then
+			return
+		end
+		local w, h = GetLayerSize()
+		if w <= 0 or h <= 0 then
+			return
+		end
+		if #flakes == 0 then
+			SyncCount()
+		end
+		dt = math.min(dt, 0.1)
+		swayClock = swayClock + dt * math.clamp(0.3 + speedValue / 50, 0.3, 3)
+		local fall = speedValue * 2
+		for _, fl in ipairs(flakes) do
+			fl.Y = fl.Y + fall * fl.Speed * dt
+			if fl.Y > h + 4 then
+				fl.Y = -fl.Size - rng:NextNumber(0, 24)
+				fl.X = rng:NextNumber()
+			end
+			fl.Frame.Position = UDim2.new(fl.X, math.sin(swayClock * fl.Freq + fl.Phase) * fl.Amp, 0, fl.Y)
+		end
+	end))
+
+	return snow
+end
 
 -- ==========================================
 -- BLUR UI: frosted glass behind the MainFrame
@@ -12996,6 +13177,42 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 							LV.DestroyInstanceCleanly()
 						end,
 					})
+				end,
+			})
+
+			-- Divider debajo de lo que ya había + ajustes de Snow Fall (nieve en el fondo de la ventana)
+			windowSub:CreateDivider()
+
+			local snowFx = LV.CreateSnowFall()
+
+			windowSub:CreateToggle({
+				Name = Tr("WinSnow"),
+				Flag = "__Window_SnowFall",
+				Default = false,
+				Description = Tr("WinSnowDesc"),
+				ShowKeybind = false,
+				Callback = function(v)
+					snowFx.SetEnabled(v == true)
+				end,
+			})
+
+			windowSub:CreateSlider({
+				Name = Tr("WinSnowSpeed"),
+				Flag = "__Window_SnowSpeed",
+				Min = 1,
+				Max = 100,
+				Default = 25,
+				Callback = function(v)
+					snowFx.SetSpeed(v)
+				end,
+			})
+
+			windowSub:CreateColorPicker({
+				Name = Tr("WinSnowColor"),
+				Flag = "__Window_SnowColor",
+				Default = Color3.fromRGB(255, 255, 255),
+				Callback = function(color, alpha)
+					snowFx.SetColor(color, alpha)
 				end,
 			})
 		end
