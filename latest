@@ -199,7 +199,7 @@ SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Tema guardado",
 BaseThemeNoOverwrite = "El tema base no se puede sobrescribir. Creá uno nuevo.",
 WindowKeybindLabel = "Tecla para ocultar/mostrar",
-WindowKeybindDesc = "Tecla de Ocultar/Mostrar Ventana",
+WindowKeybindDesc = "Hacé clic y mantené apretadas hasta 3 teclas juntas (ej: E + RightShift + T), después soltalas. Se guarda junto con la config.",
 KeybindChanged = "Tecla cambiada",
 KeybindChangedContent = "Ahora ocultás/mostrás la ventana con %s",
 KeybindInUse = "Tecla en uso",
@@ -376,7 +376,7 @@ SaveThemeConfig = "Save theme configuration",
 ThemeSaved = "Theme saved",
 BaseThemeNoOverwrite = "The base theme can't be overwritten. Create a new one.",
 WindowKeybindLabel = "Hide/show key",
-WindowKeybindDesc = "Window Show/Hide keybind",
+WindowKeybindDesc = "Click, hold up to 3 keys together (e.g. E + RightShift + T), then release them. It is saved with the config.",
 KeybindChanged = "Key changed",
 KeybindChangedContent = "The window now hides/shows with %s",
 KeybindInUse = "Key in use",
@@ -6292,13 +6292,24 @@ if hasPartner then
 	PartnerLbl = pLbl
 end
 
-LV.TagsHolder = Instance.new("Frame")
+-- Tags row. If there are more tags than fit, it becomes a horizontal scroll: mouse wheel over the row,
+-- or drag the thin scrollbar that appears under the tags (it only shows up when something overflows).
+LV.TagsHolder = Instance.new("ScrollingFrame")
 LV.TagsHolder.Name = "TagsHolder"
-LV.TagsHolder.Size = UDim2.new(1, -(iconOffset + 152), 0, 26)
-LV.TagsHolder.Position = UDim2.new(0, iconOffset + 148, 0.5, -13)
+LV.TagsHolder.Size = UDim2.new(1, -(iconOffset + 152), 0, 32) -- 26 px tags + 6 px of room for the scrollbar
+LV.TagsHolder.Position = UDim2.new(0, iconOffset + 148, 0.5, -16)
 LV.TagsHolder.BackgroundTransparency = 1
+LV.TagsHolder.BorderSizePixel = 0
 LV.TagsHolder.ClipsDescendants = true
 LV.TagsHolder.ZIndex = 11
+LV.TagsHolder.Active = false -- turned on only while the tags overflow (so the empty row still drags the window)
+LV.TagsHolder.ScrollingDirection = Enum.ScrollingDirection.X
+LV.TagsHolder.CanvasSize = UDim2.new(0, 0, 0, 0)
+LV.TagsHolder.AutomaticCanvasSize = Enum.AutomaticSize.X
+LV.TagsHolder.ElasticBehavior = Enum.ElasticBehavior.Never
+LV.TagsHolder.ScrollBarThickness = 0
+LV.TagsHolder.ScrollBarImageColor3 = ThemeState.MutedText
+LV.TagsHolder.ScrollBarImageTransparency = 0.35
 LV.TagsHolder.Parent = LV.Topbar
 
 local TagsLayout = Instance.new("UIListLayout")
@@ -6307,6 +6318,52 @@ TagsLayout.Padding = UDim.new(0, 6)
 TagsLayout.VerticalAlignment = Enum.VerticalAlignment.Center
 TagsLayout.SortOrder = Enum.SortOrder.LayoutOrder
 TagsLayout.Parent = LV.TagsHolder
+
+do
+	local holder: ScrollingFrame = LV.TagsHolder
+	local TAG_WHEEL_STEP = 56 -- px per wheel notch
+
+	local function UpdateOverflow()
+		local over = holder.AbsoluteCanvasSize.X > holder.AbsoluteSize.X + 0.5
+		holder.ScrollBarThickness = over and 3 or 0
+		holder.Active = over
+		if not over and holder.CanvasPosition.X ~= 0 then
+			holder.CanvasPosition = Vector2.new(0, 0)
+		end
+	end
+	LV.TrackConn(holder:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(UpdateOverflow))
+	LV.TrackConn(holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(UpdateOverflow))
+	UpdateOverflow()
+
+	LV.BindTheme(function()
+		holder.ScrollBarImageColor3 = ThemeState.MutedText
+	end)
+
+	-- Mouse wheel over the row scrolls it sideways (a horizontal ScrollingFrame ignores the wheel by itself)
+	LV.TrackConn(UserInputService.InputChanged:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseWheel then
+			return
+		end
+		local maxX = holder.AbsoluteCanvasSize.X - holder.AbsoluteSize.X
+		if maxX <= 0.5 or not holder.Visible then
+			return
+		end
+		local m = UserInputService:GetMouseLocation()
+		local off = LV.GetGuiOriginOffset()
+		local mx, my = m.X - off.X, m.Y - off.Y
+		local p, sz = holder.AbsolutePosition, holder.AbsoluteSize
+		if mx < p.X or mx > p.X + sz.X or my < p.Y or my > p.Y + sz.Y then
+			return
+		end
+		if LV.IsBlockedByOverlay(holder) then
+			return
+		end
+		local goal = math.clamp(holder.CanvasPosition.X - input.Position.Z * TAG_WHEEL_STEP, 0, maxX)
+		TweenService:Create(holder, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			CanvasPosition = Vector2.new(goal, 0),
+		}):Play()
+	end))
+end
 
 LV.MinimizeBtn = Instance.new("TextButton")
 LV.MinimizeBtn.Name = "MinimizeBtn"
