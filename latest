@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V4.99
+-- ELGATO UI LIBRARY - V5.00
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -36,6 +36,12 @@ NoResults = "Sin resultados",
 SearchHistory = "Historial",
 SearchHistoryEmpty = "Todavía no buscaste nada",
 SearchTypeHint = "Escribí para buscar elementos",
+SearchFilter = "Filter",
+FilterToggles = "Toggles",
+FilterButtons = "Botones",
+FilterColorPickers = "Color pickers",
+FilterTextBoxes = "Cajas de texto",
+FilterSliders = "Sliders",
 ConfirmCloseTitle = "¿Seguro que querés cerrar la ventana?",
 Cancel = "Cancelar",
 ConfirmSaveTitle = "¿Guardar?",
@@ -220,6 +226,12 @@ NoResults = "No results",
 SearchHistory = "History",
 SearchHistoryEmpty = "No searches yet",
 SearchTypeHint = "Type to search elements",
+SearchFilter = "Filter",
+FilterToggles = "Toggles",
+FilterButtons = "Buttons",
+FilterColorPickers = "Color pickers",
+FilterTextBoxes = "Textboxes",
+FilterSliders = "Sliders",
 ConfirmCloseTitle = "Are you sure you want to close the window?",
 Cancel = "Cancel",
 ConfirmSaveTitle = "Save?",
@@ -6716,6 +6728,14 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	local ZB = 48 -- below the confirmation (50), the colorpicker (65) and the popups (75), so those open on top of this window
 	local MAX_HISTORY = 15
 	local LINE_COL = Color3.fromRGB(95, 98, 112)
+	-- Fixed dark colors like the colorpicker window, so the white text is readable on every theme
+	local CARD_BG = Color3.fromRGB(28, 28, 33)
+	local ROW_BG = Color3.fromRGB(40, 40, 47)
+	local CHIP = Color3.fromRGB(52, 52, 60)
+	local TXT = Color3.fromRGB(255, 255, 255)
+	local MUTED = Color3.fromRGB(150, 152, 164)
+	local FILTER_W = 86
+	local BAR_W = WIN_W - PAD * 2 - 36 - FILTER_W - 6
 
 	local history: { string } = {}
 	LV.SearchHistory = history
@@ -6723,6 +6743,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	local isOpen = false
 	local closeToken = 0
 	local lastMatches = 0
+	local RefreshResults: () -> () = function() end
 
 	local function Corner(inst: Instance, radius: number)
 		local c = Instance.new("UICorner")
@@ -6758,7 +6779,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
 	card.Size = UDim2.new(0, WIN_W, 0, WIN_H)
 	card.Position = UDim2.new(0.5, 0, 0.5, 0)
-	card.BackgroundColor3 = ThemeState.WindowBg
+	card.BackgroundColor3 = CARD_BG
 	card.BorderSizePixel = 0
 	card.GroupTransparency = 1
 	card.Active = true
@@ -6776,9 +6797,9 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	-- Search bar (top)
 	local bar = Instance.new("Frame")
 	bar.Name = "SearchWindowBar"
-	bar.Size = UDim2.new(0, WIN_W - PAD * 2 - 36, 0, 28)
+	bar.Size = UDim2.new(0, BAR_W, 0, 28)
 	bar.Position = UDim2.new(0, PAD, 0, 9)
-	bar.BackgroundColor3 = ThemeState.SidebarCard
+	bar.BackgroundColor3 = CHIP
 	bar.BorderSizePixel = 0
 	bar.ZIndex = ZB + 2
 	bar.Parent = card
@@ -6788,7 +6809,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	magnifier.Size = UDim2.new(0, 13, 0, 13)
 	magnifier.Position = UDim2.new(0, 10, 0.5, -6.5)
 	magnifier.BackgroundTransparency = 1
-	magnifier.ImageColor3 = ThemeState.MutedText
+	magnifier.ImageColor3 = MUTED
 	magnifier.ZIndex = ZB + 3
 	magnifier.Parent = bar
 	ApplyIconToImageLabel(magnifier, "search", "lucide")
@@ -6800,8 +6821,8 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	winBox.BackgroundTransparency = 1
 	winBox.Text = ""
 	winBox.PlaceholderText = Tr("SearchPlaceholder")
-	winBox.PlaceholderColor3 = ThemeState.MutedText
-	winBox.TextColor3 = ThemeState.TextColor
+	winBox.PlaceholderColor3 = MUTED
+	winBox.TextColor3 = TXT
 	winBox.Font = Enum.Font.GothamMedium
 	winBox.TextSize = 12
 	winBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -6815,7 +6836,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	clearBtn.Position = UDim2.new(1, -25, 0.5, -10)
 	clearBtn.BackgroundTransparency = 1
 	clearBtn.Text = "×"
-	clearBtn.TextColor3 = ThemeState.MutedText
+	clearBtn.TextColor3 = MUTED
 	clearBtn.Font = Enum.Font.GothamBold
 	clearBtn.TextSize = 16
 	clearBtn.AutoButtonColor = false
@@ -6827,9 +6848,9 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	closeXBtn.Name = "SearchCloseButton"
 	closeXBtn.Size = UDim2.new(0, 26, 0, 26)
 	closeXBtn.Position = UDim2.new(1, -42, 0, 10)
-	closeXBtn.BackgroundColor3 = ThemeState.SidebarCard
+	closeXBtn.BackgroundColor3 = CHIP
 	closeXBtn.Text = "×"
-	closeXBtn.TextColor3 = ThemeState.MutedText
+	closeXBtn.TextColor3 = MUTED
 	closeXBtn.Font = Enum.Font.GothamBold
 	closeXBtn.TextSize = 18
 	closeXBtn.AutoButtonColor = false
@@ -6837,8 +6858,180 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	closeXBtn.Parent = card
 	Corner(closeXBtn, 13)
 	LV.ApplyHoverBrighten(closeXBtn, closeXBtn, function()
-		return ThemeState.SidebarCard
+		return CHIP
 	end, 0.2, 0.15)
+
+
+	-- ------------------------------------------
+	-- Filter (small multi-dropdown next to the search bar). All kinds are selected by default.
+	-- ------------------------------------------
+	local FILTER_KINDS = {
+		{ Kind = "Toggle", Label = Tr("FilterToggles") },
+		{ Kind = "Button", Label = Tr("FilterButtons") },
+		{ Kind = "ColorPicker", Label = Tr("FilterColorPickers") },
+		{ Kind = "TextBox", Label = Tr("FilterTextBoxes") },
+		{ Kind = "Slider", Label = Tr("FilterSliders") },
+	}
+	local filters: { [string]: boolean } = {}
+	for _, fk in ipairs(FILTER_KINDS) do
+		filters[fk.Kind] = true
+	end
+
+	local filterBtn = Instance.new("TextButton")
+	filterBtn.Name = "SearchFilterButton"
+	filterBtn.Size = UDim2.new(0, FILTER_W, 0, 28)
+	filterBtn.Position = UDim2.new(0, PAD + BAR_W + 6, 0, 9)
+	filterBtn.BackgroundColor3 = CHIP
+	filterBtn.Text = ""
+	filterBtn.AutoButtonColor = false
+	filterBtn.ZIndex = ZB + 3
+	filterBtn.Parent = card
+	Corner(filterBtn, 10)
+	LV.ApplyHoverBrighten(filterBtn, filterBtn, function()
+		return CHIP
+	end, 0.16, 0.15)
+
+	local filterLbl = Instance.new("TextLabel")
+	filterLbl.Size = UDim2.new(1, -30, 1, 0)
+	filterLbl.Position = UDim2.new(0, 10, 0, 0)
+	filterLbl.BackgroundTransparency = 1
+	filterLbl.Text = Tr("SearchFilter")
+	filterLbl.TextColor3 = TXT
+	filterLbl.Font = Enum.Font.GothamMedium
+	filterLbl.TextSize = 11
+	filterLbl.TextXAlignment = Enum.TextXAlignment.Left
+	filterLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	filterLbl.ZIndex = ZB + 4
+	filterLbl.Parent = filterBtn
+
+	local filterChevron = Instance.new("ImageLabel")
+	filterChevron.Size = UDim2.new(0, 12, 0, 12)
+	filterChevron.Position = UDim2.new(1, -20, 0.5, -6)
+	filterChevron.BackgroundTransparency = 1
+	filterChevron.ImageColor3 = MUTED
+	filterChevron.ZIndex = ZB + 4
+	filterChevron.Parent = filterBtn
+	ApplyIconToImageLabel(filterChevron, "chevron-down", "lucide")
+
+	-- click outside the list = close it
+	local filterCatcher = Instance.new("TextButton")
+	filterCatcher.Name = "SearchFilterCatcher"
+	filterCatcher.Size = UDim2.new(1, 0, 1, 0)
+	filterCatcher.BackgroundTransparency = 1
+	filterCatcher.Text = ""
+	filterCatcher.AutoButtonColor = false
+	filterCatcher.Visible = false
+	filterCatcher.ZIndex = ZB + 9
+	filterCatcher.Parent = card
+
+	local FILTER_PANEL_W = 168
+	local filterPanel = Instance.new("Frame")
+	filterPanel.Name = "SearchFilterPanel"
+	filterPanel.Size = UDim2.new(0, FILTER_PANEL_W, 0, #FILTER_KINDS * 28 + 10)
+	filterPanel.Position = UDim2.new(0, PAD + BAR_W + 6 + FILTER_W - FILTER_PANEL_W, 0, 9 + 28 + 4)
+	filterPanel.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+	filterPanel.BorderSizePixel = 0
+	filterPanel.Visible = false
+	filterPanel.Active = true
+	filterPanel.ZIndex = ZB + 10
+	filterPanel.Parent = card
+	Corner(filterPanel, 12)
+	local filterPanelStroke = Instance.new("UIStroke")
+	filterPanelStroke.Color = LINE_COL
+	filterPanelStroke.Thickness = 1
+	filterPanelStroke.Transparency = 0.3
+	filterPanelStroke.Parent = filterPanel
+
+	local filterOpen = false
+	local function SetFilterOpen(open: boolean)
+		filterOpen = open
+		filterPanel.Visible = open
+		filterCatcher.Visible = open
+		filterChevron.Rotation = open and 180 or 0
+	end
+
+	local function UpdateFilterLabel()
+		local on = 0
+		for _, fk in ipairs(FILTER_KINDS) do
+			if filters[fk.Kind] then
+				on += 1
+			end
+		end
+		filterLbl.Text = (on == #FILTER_KINDS) and Tr("SearchFilter") or (Tr("SearchFilter") .. " (" .. on .. ")")
+	end
+
+	for i, fk in ipairs(FILTER_KINDS) do
+		local optBtn = Instance.new("TextButton")
+		optBtn.Name = "FilterOption_" .. fk.Kind
+		optBtn.Size = UDim2.new(1, -10, 0, 26)
+		optBtn.Position = UDim2.new(0, 5, 0, 5 + (i - 1) * 28)
+		optBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
+		optBtn.Text = ""
+		optBtn.AutoButtonColor = false
+		optBtn.ZIndex = ZB + 11
+		optBtn.Parent = filterPanel
+		Corner(optBtn, 8)
+		LV.ApplyHoverBrighten(optBtn, optBtn, function()
+			return Color3.fromRGB(36, 36, 42)
+		end, 0.14, 0.15)
+
+		local box = Instance.new("Frame")
+		box.Size = UDim2.new(0, 16, 0, 16)
+		box.Position = UDim2.new(0, 8, 0.5, -8)
+		box.BackgroundColor3 = ThemeState.AccentLine
+		box.BorderSizePixel = 0
+		box.ZIndex = ZB + 12
+		box.Parent = optBtn
+		Corner(box, 5)
+		local boxStroke = Instance.new("UIStroke")
+		boxStroke.Color = LINE_COL
+		boxStroke.Thickness = 1.2
+		boxStroke.Parent = box
+
+		local tick = Instance.new("ImageLabel")
+		tick.Size = UDim2.new(0, 12, 0, 12)
+		tick.Position = UDim2.new(0.5, -6, 0.5, -6)
+		tick.BackgroundTransparency = 1
+		tick.ImageColor3 = TXT
+		tick.ZIndex = ZB + 13
+		tick.Parent = box
+		ApplyIconToImageLabel(tick, "check", "lucide")
+
+		local optLbl = Instance.new("TextLabel")
+		optLbl.Size = UDim2.new(1, -36, 1, 0)
+		optLbl.Position = UDim2.new(0, 32, 0, 0)
+		optLbl.BackgroundTransparency = 1
+		optLbl.Text = fk.Label
+		optLbl.TextColor3 = TXT
+		optLbl.Font = Enum.Font.GothamMedium
+		optLbl.TextSize = 11
+		optLbl.TextXAlignment = Enum.TextXAlignment.Left
+		optLbl.ZIndex = ZB + 12
+		optLbl.Parent = optBtn
+
+		local function Paint()
+			local on = filters[fk.Kind]
+			box.BackgroundColor3 = on and ThemeState.AccentLine or Color3.fromRGB(36, 36, 42)
+			tick.Visible = on
+		end
+		Paint()
+
+		optBtn.MouseButton1Click:Connect(function()
+			filters[fk.Kind] = not filters[fk.Kind]
+			Paint()
+			UpdateFilterLabel()
+			if isOpen then
+				RefreshResults()
+			end
+		end)
+	end
+
+	filterBtn.MouseButton1Click:Connect(function()
+		SetFilterOpen(not filterOpen)
+	end)
+	filterCatcher.MouseButton1Click:Connect(function()
+		SetFilterOpen(false)
+	end)
 
 	local headerLine = Instance.new("Frame")
 	headerLine.Size = UDim2.new(1, -32, 0, 1)
@@ -6855,7 +7048,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	histTitle.Position = UDim2.new(0, PAD, 0, BODY_Y)
 	histTitle.BackgroundTransparency = 1
 	histTitle.Text = Tr("SearchHistory")
-	histTitle.TextColor3 = ThemeState.MutedText
+	histTitle.TextColor3 = MUTED
 	histTitle.Font = Enum.Font.GothamBold
 	histTitle.TextSize = 11
 	histTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -6967,7 +7160,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			emptyLbl.Size = UDim2.new(1, 0, 0, 36)
 			emptyLbl.BackgroundTransparency = 1
 			emptyLbl.Text = Tr("SearchHistoryEmpty")
-			emptyLbl.TextColor3 = ThemeState.MutedText
+			emptyLbl.TextColor3 = MUTED
 			emptyLbl.Font = Enum.Font.Gotham
 			emptyLbl.TextSize = 11
 			emptyLbl.TextWrapped = true
@@ -6981,8 +7174,8 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			local row = Instance.new("Frame")
 			row.Name = "HistoryRow"
 			row.Size = UDim2.new(1, 0, 0, 28)
-			row.BackgroundColor3 = ThemeState.CardBg
-			row.BackgroundTransparency = LV.cardTransp
+			row.BackgroundColor3 = ROW_BG
+			row.BackgroundTransparency = 0
 			row.BorderSizePixel = 0
 			row.LayoutOrder = i
 			row.ZIndex = ZB + 3
@@ -6997,7 +7190,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			hit.ZIndex = ZB + 4
 			hit.Parent = row
 			LV.ApplyHoverBrighten(hit, row, function()
-				return ThemeState.CardBg
+				return ROW_BG
 			end, 0.15, 0.15)
 
 			local lbl = Instance.new("TextLabel")
@@ -7005,7 +7198,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			lbl.Position = UDim2.new(0, 8, 0, 0)
 			lbl.BackgroundTransparency = 1
 			lbl.Text = q
-			lbl.TextColor3 = ThemeState.TextColor
+			lbl.TextColor3 = TXT
 			lbl.Font = Enum.Font.GothamMedium
 			lbl.TextSize = 11
 			lbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -7018,10 +7211,10 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			xBtn.Name = "RemoveFromHistory"
 			xBtn.Size = UDim2.new(0, 18, 0, 18)
 			xBtn.Position = UDim2.new(1, -22, 0.5, -9)
-			xBtn.BackgroundColor3 = ThemeState.SidebarCard
+			xBtn.BackgroundColor3 = CHIP
 			xBtn.BackgroundTransparency = 0.4
 			xBtn.Text = "×"
-			xBtn.TextColor3 = ThemeState.MutedText
+			xBtn.TextColor3 = MUTED
 			xBtn.Font = Enum.Font.GothamBold
 			xBtn.TextSize = 14
 			xBtn.AutoButtonColor = false
@@ -7029,7 +7222,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			xBtn.Parent = row
 			Corner(xBtn, 9)
 			LV.ApplyHoverBrighten(xBtn, xBtn, function()
-				return ThemeState.SidebarCard
+				return CHIP
 			end, 0.2, 0.15)
 
 			hit.MouseButton1Click:Connect(function()
@@ -7050,7 +7243,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	-- ------------------------------------------
 	-- Results (same rows as the old dropdown)
 	-- ------------------------------------------
-	local function RefreshResults()
+	RefreshResults = function()
 		for _, child in ipairs(resultsScroll:GetChildren()) do
 			if child:IsA("Frame") or child:IsA("TextLabel") then
 				child:Destroy()
@@ -7065,7 +7258,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			hintLbl.Size = UDim2.new(1, 0, 0, 26)
 			hintLbl.BackgroundTransparency = 1
 			hintLbl.Text = Tr("SearchTypeHint")
-			hintLbl.TextColor3 = ThemeState.MutedText
+			hintLbl.TextColor3 = MUTED
 			hintLbl.Font = Enum.Font.Gotham
 			hintLbl.TextSize = 11
 			hintLbl.ZIndex = ZB + 3
@@ -7077,12 +7270,12 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		for _, item in ipairs(SearchableElements) do
 			local matchName = string.find(string.lower(tostring(item.Name or "")), q, 1, true)
 			local matchKind = string.find(string.lower(tostring(item.Kind or "")), q, 1, true)
-			if matchName or matchKind then
+			if (matchName or matchKind) and filters[item.Kind] ~= false then
 				matches += 1
 				local rowFrame = Instance.new("Frame")
 				rowFrame.Size = UDim2.new(1, 0, 0, 32)
-				rowFrame.BackgroundColor3 = ThemeState.CardBg
-				rowFrame.BackgroundTransparency = LV.cardTransp
+				rowFrame.BackgroundColor3 = ROW_BG
+				rowFrame.BackgroundTransparency = 0
 				rowFrame.BorderSizePixel = 0
 				rowFrame.ZIndex = 46
 				rowFrame.Parent = drop
@@ -7102,7 +7295,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					RecordSearch(winBox.Text)
 				end)
 				LV.ApplyHoverBrighten(rowHit, rowFrame, function()
-					return ThemeState.CardBg
+					return ROW_BG
 				end, 0.15, 0.15)
 
 				local rowLbl = Instance.new("TextLabel")
@@ -7110,7 +7303,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 				rowLbl.Position = UDim2.new(0, 8, 0, 0)
 				rowLbl.BackgroundTransparency = 1
 				rowLbl.Text = tostring(item.Name or "")
-				rowLbl.TextColor3 = ThemeState.TextColor
+				rowLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
 				rowLbl.Font = Enum.Font.GothamMedium
 				rowLbl.TextSize = 11
 				rowLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -7123,7 +7316,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					local swBg = Instance.new("TextButton")
 					swBg.Size = UDim2.new(0, 34, 0, 18)
 					swBg.Position = UDim2.new(1, -42, 0.5, -9)
-					swBg.BackgroundColor3 = isOn and ThemeState.AccentLine or ThemeState.SidebarCard
+					swBg.BackgroundColor3 = isOn and ThemeState.AccentLine or CHIP
 					swBg.BackgroundTransparency = 0.15
 					swBg.Text = ""
 					swBg.AutoButtonColor = false
@@ -7137,7 +7330,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					local swKnob = Instance.new("Frame")
 					swKnob.Size = UDim2.new(0, 14, 0, 14)
 					swKnob.Position = isOn and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
-					swKnob.BackgroundColor3 = ThemeState.TextColor
+					swKnob.BackgroundColor3 = TXT
 					swKnob.ZIndex = 50
 					swKnob.Parent = swBg
 
@@ -7148,7 +7341,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					local function SyncSearchToggleVisual()
 						local active = item.GetState and item.GetState()
 						TweenService:Create(swBg, TweenInfo.new(0.15), {
-							BackgroundColor3 = active and ThemeState.AccentLine or ThemeState.SidebarCard,
+							BackgroundColor3 = active and ThemeState.AccentLine or CHIP,
 						}):Play()
 						TweenService:Create(swKnob, TweenInfo.new(0.15), {
 							Position = active and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7),
@@ -7156,7 +7349,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					end
 
 					LV.ApplyHoverBrighten(swBg, swBg, function()
-						return (item.GetState and item.GetState()) and ThemeState.AccentLine or ThemeState.SidebarCard
+						return (item.GetState and item.GetState()) and ThemeState.AccentLine or CHIP
 					end, 0.18, 0.15)
 
 					local function ToggleFromSearch()
@@ -7173,10 +7366,10 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					local qtyBox = Instance.new("TextBox")
 					qtyBox.Size = UDim2.new(0, 42, 0, 20)
 					qtyBox.Position = UDim2.new(1, -48, 0.5, -10)
-					qtyBox.BackgroundColor3 = ThemeState.SubCardBg
+					qtyBox.BackgroundColor3 = CHIP
 					qtyBox.BackgroundTransparency = 0.12
 					qtyBox.Text = tostring(item.GetValue and item.GetValue() or 0)
-					qtyBox.TextColor3 = ThemeState.TextColor
+					qtyBox.TextColor3 = TXT
 					qtyBox.Font = Enum.Font.GothamBold
 					qtyBox.TextSize = 10
 					qtyBox.TextXAlignment = Enum.TextXAlignment.Center
@@ -7191,7 +7384,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					local miniTrack = Instance.new("TextButton")
 					miniTrack.Size = UDim2.new(0, 62, 0, 7)
 					miniTrack.Position = UDim2.new(1, -116, 0.5, -3)
-					miniTrack.BackgroundColor3 = ThemeState.SubCardBg
+					miniTrack.BackgroundColor3 = CHIP
 					miniTrack.BackgroundTransparency = 0.15
 					miniTrack.Text = ""
 					miniTrack.AutoButtonColor = false
@@ -7202,7 +7395,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					mtCorner.CornerRadius = UDim.new(1, 0)
 					mtCorner.Parent = miniTrack
 					LV.ApplyHoverBrighten(miniTrack, miniTrack, function()
-						return ThemeState.SubCardBg
+						return CHIP
 					end, 0.2, 0.15)
 
 					local initRatio = item.GetRatio and item.GetRatio() or 0
@@ -7289,7 +7482,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					local clickIconBtn = Instance.new("TextButton")
 					clickIconBtn.Size = UDim2.new(0, 26, 0, 22)
 					clickIconBtn.Position = UDim2.new(1, -34, 0.5, -11)
-					clickIconBtn.BackgroundColor3 = ThemeState.SidebarCard
+					clickIconBtn.BackgroundColor3 = CHIP
 					clickIconBtn.BackgroundTransparency = 0.2
 					clickIconBtn.Text = ""
 					clickIconBtn.AutoButtonColor = false
@@ -7300,14 +7493,14 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					ciCorner.CornerRadius = UDim.new(0, 8)
 					ciCorner.Parent = clickIconBtn
 					LV.ApplyHoverBrighten(clickIconBtn, clickIconBtn, function()
-						return ThemeState.SidebarCard
+						return CHIP
 					end, 0.18, 0.15)
 
 					local playMiniImg = Instance.new("ImageLabel")
 					playMiniImg.Size = UDim2.new(0, 13, 0, 13)
 					playMiniImg.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
 					playMiniImg.BackgroundTransparency = 1
-					playMiniImg.ImageColor3 = ThemeState.IconColor
+					playMiniImg.ImageColor3 = TXT
 					playMiniImg.ZIndex = 50
 					playMiniImg.Parent = clickIconBtn
 					ApplyIconToImageLabel(playMiniImg, "play", "lucide")
@@ -7319,6 +7512,76 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					end
 					clickIconBtn.MouseButton1Click:Connect(FireBtn)
 					rowHit.MouseButton1Click:Connect(FireBtn)
+
+				elseif item.Kind == "TextBox" then
+					local actW = item.Action and 50 or 0
+					local boxW = 118
+					local boxX = 6 + actW + (item.Action and 4 or 0) -- distance from the right edge to the textbox
+					rowLbl.Size = UDim2.new(1, -(boxX + boxW + 12), 1, 0)
+
+					local qBox = Instance.new("TextBox")
+					qBox.Size = UDim2.new(0, boxW, 0, 22)
+					qBox.Position = UDim2.new(1, -(boxX + boxW), 0.5, -11)
+					qBox.BackgroundColor3 = CHIP
+					qBox.BackgroundTransparency = 0.12
+					qBox.Text = tostring(item.GetText and item.GetText() or "")
+					qBox.PlaceholderText = tostring(item.Placeholder or "...")
+					qBox.PlaceholderColor3 = MUTED
+					qBox.TextColor3 = TXT
+					qBox.Font = Enum.Font.GothamMedium
+					qBox.TextSize = 10
+					qBox.TextXAlignment = Enum.TextXAlignment.Left
+					qBox.TextTruncate = Enum.TextTruncate.AtEnd
+					qBox.ClearTextOnFocus = false
+					qBox.ZIndex = 49
+					qBox.Parent = rowFrame
+
+					local qbCorner = Instance.new("UICorner")
+					qbCorner.CornerRadius = UDim.new(0, 6)
+					qbCorner.Parent = qBox
+					local qbPad = Instance.new("UIPadding")
+					qbPad.PaddingLeft = UDim.new(0, 6)
+					qbPad.PaddingRight = UDim.new(0, 6)
+					qbPad.Parent = qBox
+
+					-- leaving the box applies the text to the real textbox (and runs its Callback)
+					qBox.FocusLost:Connect(function()
+						if type(item.SetText) == "function" then
+							qBox.Text = tostring(item.SetText(qBox.Text))
+						end
+					end)
+					rowHit.MouseButton1Click:Connect(function()
+						qBox:CaptureFocus()
+					end)
+
+					if item.Action then
+						local actBtn = Instance.new("TextButton")
+						actBtn.Size = UDim2.new(0, actW, 0, 22)
+						actBtn.Position = UDim2.new(1, -(actW + 6), 0.5, -11)
+						actBtn.BackgroundColor3 = ThemeState.AccentLine
+						actBtn.BackgroundTransparency = 0.1
+						actBtn.Text = tostring(item.ActionText or "OK")
+						actBtn.TextColor3 = TXT
+						actBtn.Font = Enum.Font.GothamBold
+						actBtn.TextSize = 9
+						actBtn.TextTruncate = Enum.TextTruncate.AtEnd
+						actBtn.AutoButtonColor = false
+						actBtn.ZIndex = 49
+						actBtn.Parent = rowFrame
+						local abCorner = Instance.new("UICorner")
+						abCorner.CornerRadius = UDim.new(0, 6)
+						abCorner.Parent = actBtn
+						LV.ApplyHoverBrighten(actBtn, actBtn, function()
+							return ThemeState.AccentLine
+						end, 0.18, 0.15)
+						actBtn.MouseButton1Click:Connect(function()
+							-- the text typed in the row is applied first, then the action runs
+							if type(item.SetText) == "function" then
+								item.SetText(qBox.Text)
+							end
+							item.Action()
+						end)
+					end
 
 				elseif item.Kind == "ColorPicker" then
 					local swatchBtn = Instance.new("TextButton")
@@ -7336,7 +7599,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					swCorner.Parent = swatchBtn
 
 					local swStroke = Instance.new("UIStroke")
-					swStroke.Color = ThemeState.TextColor
+					swStroke.Color = TXT
 					swStroke.Thickness = 1
 					swStroke.Transparency = 0.4
 					swStroke.Parent = swatchBtn
@@ -7378,7 +7641,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			emptyLbl.Size = UDim2.new(1, 0, 0, 26)
 			emptyLbl.BackgroundTransparency = 1
 			emptyLbl.Text = Tr("NoResults")
-			emptyLbl.TextColor3 = ThemeState.MutedText
+			emptyLbl.TextColor3 = MUTED
 			emptyLbl.Font = Enum.Font.Gotham
 			emptyLbl.TextSize = 11
 			emptyLbl.ZIndex = 46
@@ -7432,6 +7695,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		end
 		isOpen = false
 		LV.searchDropdownOpen = false
+		SetFilterOpen(false)
 		if lastMatches > 0 then
 			RecordSearch(winBox.Text)
 		end
@@ -7538,21 +7802,6 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		Close()
 	end))
 
-	LV.BindTheme(function()
-		card.BackgroundColor3 = ThemeState.WindowBg
-		bar.BackgroundColor3 = ThemeState.SidebarCard
-		magnifier.ImageColor3 = ThemeState.MutedText
-		winBox.PlaceholderColor3 = ThemeState.MutedText
-		winBox.TextColor3 = ThemeState.TextColor
-		clearBtn.TextColor3 = ThemeState.MutedText
-		closeXBtn.BackgroundColor3 = ThemeState.SidebarCard
-		closeXBtn.TextColor3 = ThemeState.MutedText
-		histTitle.TextColor3 = ThemeState.MutedText
-		if isOpen then
-			RefreshHistory()
-			RefreshResults()
-		end
-	end)
 
 	RefreshHistory()
 end
@@ -12483,8 +12732,10 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			end
 		end
 
-		local function OpenForThisPicker(extraSyncFn: ((Color3, number, any?, any?) -> ())?)
-			if LV.IsBlockedByOverlay(topBtn) then
+		-- fromSearch = true: opened from the search window. That window is an overlay above the picker button,
+		-- so the overlay check must be skipped there (same as the buttons)
+		local function OpenForThisPicker(extraSyncFn: ((Color3, number, any?, any?) -> ())?, fromSearch: boolean?)
+			if fromSearch ~= true and LV.IsBlockedByOverlay(topBtn) then
 				return
 			end
 			if OpenColorPickerModal then
@@ -12547,7 +12798,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 					boundSearchSwatches[#boundSearchSwatches + 1] = swBtn
 				end,
 				Activate = function(extraSyncFn: ((Color3, number) -> ())?)
-					OpenForThisPicker(extraSyncFn)
+					OpenForThisPicker(extraSyncFn, true)
 				end,
 			}
 		end
@@ -12690,6 +12941,28 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		}
 		LV.RegisterSaveable(boxCtrl, BoxConfig)
 		TextBoxControllers[#TextBoxControllers + 1] = boxCtrl
+
+		-- Searchable (the system textboxes of Settings, like the config name, are left out)
+		if not isSystemTextBox then
+			SearchableElements[#SearchableElements + 1] = {
+				Name = BoxTitle,
+				Kind = "TextBox",
+				Placeholder = Placeholder,
+				GetText = function()
+					return InputBox.Text
+				end,
+				-- same as typing in the real textbox and leaving it: updates the text and runs the Callback
+				SetText = function(v: any)
+					InputBox.Text = tostring(v or "")
+					Callback(InputBox.Text)
+					return InputBox.Text
+				end,
+				ActionText = ActionCfg and tostring(ActionCfg.Text or ActionCfg.Name or Tr("Create")) or nil,
+				Action = ActionCfg and function()
+					ActionCallback()
+				end or nil,
+			}
+		end
 
 		return boxCtrl
 	end
