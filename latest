@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.01
+-- ELGATO UI LIBRARY - V5.03
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -6744,6 +6744,10 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	local closeToken = 0
 	local lastMatches = 0
 	local RefreshResults: () -> () = function() end
+	-- The search is saved in the history when its text is deleted from the search bar
+	local trackPrev = "" -- text of the search bar the last time it changed
+	local bestQuery = "" -- the longest text typed since the bar was last empty (what gets saved)
+	local bestMatches = 0
 
 	local function Corner(inst: Instance, radius: number)
 		local c = Instance.new("UICorner")
@@ -7119,7 +7123,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	-- ------------------------------------------
 	-- History
 	-- ------------------------------------------
-	local RefreshHistory: () -> () = function() end
+	local RefreshHistory: (string?) -> () = function(_mode: string?) end
 
 	local function RecordSearch(text: string)
 		local q = tostring(string.gsub(text or "", "^%s*(.-)%s*$", "%1"))
@@ -7127,6 +7131,9 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			return
 		end
 		local lower = string.lower(q)
+		if history[1] and string.lower(history[1]) == lower then
+			return -- already the latest one
+		end
 		for i = #history, 1, -1 do
 			if string.lower(history[i]) == lower then
 				table.remove(history, i)
@@ -7136,19 +7143,39 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		while #history > MAX_HISTORY do
 			table.remove(history)
 		end
-		RefreshHistory()
+		RefreshHistory("add") -- the new entry drops in
 	end
 
-	local function RemoveFromHistory(q: string)
-		for i = #history, 1, -1 do
-			if history[i] == q then
-				table.remove(history, i)
-			end
+	-- inner: the row itself, so it can fall away before it is removed
+	local removing: { [string]: boolean } = {}
+	local function RemoveFromHistory(q: string, inner: GuiObject?)
+		if removing[q] then
+			return
 		end
-		RefreshHistory()
+		local function Finish()
+			for i = #history, 1, -1 do
+				if history[i] == q then
+					table.remove(history, i)
+				end
+			end
+			removing[q] = nil
+			RefreshHistory()
+		end
+		if inner and inner.Parent then
+			removing[q] = true
+			TweenService:Create(inner, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Position = UDim2.new(0, 0, 0, 26),
+				GroupTransparency = 1,
+			}):Play()
+			task.delay(0.2, Finish)
+		else
+			Finish()
+		end
 	end
 
-	RefreshHistory = function()
+	-- mode: "add" = a search was just saved (the new one drops in and the others fall one place)
+	--       "open" = the window just opened (the entries fall in one after another)
+	RefreshHistory = function(mode: string?)
 		for _, child in ipairs(historyScroll:GetChildren()) do
 			if child:IsA("Frame") or child:IsA("TextLabel") then
 				child:Destroy()
@@ -7171,16 +7198,24 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			return
 		end
 		for i, q in ipairs(history) do
+			-- the layout controls "row"; the visible row ("inner") is what moves while it falls
 			local row = Instance.new("Frame")
 			row.Name = "HistoryRow"
 			row.Size = UDim2.new(1, 0, 0, 28)
-			row.BackgroundColor3 = ROW_BG
-			row.BackgroundTransparency = 0
+			row.BackgroundTransparency = 1
 			row.BorderSizePixel = 0
 			row.LayoutOrder = i
 			row.ZIndex = ZB + 3
 			row.Parent = historyScroll
-			Corner(row, 8)
+
+			local inner = Instance.new("CanvasGroup")
+			inner.Name = "HistoryRowInner"
+			inner.Size = UDim2.new(1, 0, 1, 0)
+			inner.BackgroundColor3 = ROW_BG
+			inner.BorderSizePixel = 0
+			inner.ZIndex = ZB + 3
+			inner.Parent = row
+			Corner(inner, 8)
 
 			local hit = Instance.new("TextButton")
 			hit.Size = UDim2.new(1, 0, 1, 0)
@@ -7188,8 +7223,8 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			hit.Text = ""
 			hit.AutoButtonColor = false
 			hit.ZIndex = ZB + 4
-			hit.Parent = row
-			LV.ApplyHoverBrighten(hit, row, function()
+			hit.Parent = inner
+			LV.ApplyHoverBrighten(hit, inner, function()
 				return ROW_BG
 			end, 0.15, 0.15)
 
@@ -7219,7 +7254,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			xBtn.TextSize = 14
 			xBtn.AutoButtonColor = false
 			xBtn.ZIndex = ZB + 6
-			xBtn.Parent = row
+			xBtn.Parent = inner
 			Corner(xBtn, 9)
 			LV.ApplyHoverBrighten(xBtn, xBtn, function()
 				return CHIP
@@ -7235,8 +7270,46 @@ function LV.BuildSearchWindow(topBox: TextBox)
 				end)
 			end)
 			xBtn.MouseButton1Click:Connect(function()
-				RemoveFromHistory(q)
+				RemoveFromHistory(q, inner)
 			end)
+
+			-- falling animation
+			if mode == "add" then
+				if i == 1 then
+					-- the new search falls from above and bounces into place
+					inner.GroupTransparency = 1
+					inner.Position = UDim2.new(0, 0, 0, -46)
+					TweenService:Create(inner, TweenInfo.new(0.55, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), {
+						Position = UDim2.new(0, 0, 0, 0),
+					}):Play()
+					TweenService:Create(inner, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						GroupTransparency = 0,
+					}):Play()
+				else
+					-- the older ones fall one place (they start where they were before)
+					inner.Position = UDim2.new(0, 0, 0, -32)
+					task.delay(math.min((i - 1) * 0.025, 0.2), function()
+						if inner.Parent then
+							TweenService:Create(inner, TweenInfo.new(0.32, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+								Position = UDim2.new(0, 0, 0, 0),
+							}):Play()
+						end
+					end)
+				end
+			elseif mode == "open" then
+				inner.GroupTransparency = 1
+				inner.Position = UDim2.new(0, 0, 0, -26)
+				task.delay(math.min((i - 1) * 0.045, 0.4), function()
+					if inner.Parent then
+						TweenService:Create(inner, TweenInfo.new(0.5, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), {
+							Position = UDim2.new(0, 0, 0, 0),
+						}):Play()
+						TweenService:Create(inner, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							GroupTransparency = 0,
+						}):Play()
+					end
+				end)
+			end
 		end
 	end
 
@@ -7498,13 +7571,28 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					end, 0.18, 0.15)
 
 					local playMiniImg = Instance.new("ImageLabel")
-					playMiniImg.Size = UDim2.new(0, 13, 0, 13)
-					playMiniImg.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
+					playMiniImg.Name = "ClickCursor"
+					playMiniImg.Size = UDim2.new(0, 15, 0, 15)
+					playMiniImg.Position = UDim2.new(0.5, -7.5, 0.5, -7.5)
 					playMiniImg.BackgroundTransparency = 1
-					playMiniImg.ImageColor3 = TXT
+					playMiniImg.ImageColor3 = MUTED
+					playMiniImg.ImageTransparency = 0.25
 					playMiniImg.ZIndex = 60
 					playMiniImg.Parent = clickIconBtn
-					ApplyIconToImageLabel(playMiniImg, "play", "lucide")
+					-- same click icon as the real Button elements, so it is clear this row is a button
+					ApplyIconToImageLabel(playMiniImg, "mouse-pointer-click", "lucide")
+					clickIconBtn.MouseEnter:Connect(function()
+						TweenService:Create(playMiniImg, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							ImageColor3 = ThemeState.AccentLine,
+							ImageTransparency = 0,
+						}):Play()
+					end)
+					clickIconBtn.MouseLeave:Connect(function()
+						TweenService:Create(playMiniImg, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							ImageColor3 = MUTED,
+							ImageTransparency = 0.25,
+						}):Play()
+					end)
 
 					local function FireBtn()
 						if type(item.Activate) == "function" then
@@ -7677,7 +7765,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		LV.searchDropdownOpen = true
 		closeToken += 1
 		UpdateScale()
-		RefreshHistory()
+		RefreshHistory("open")
 		RefreshResults()
 		backdrop.Visible = true
 		card.Position = UDim2.new(0.5, 0, 0.5, 10)
@@ -7737,9 +7825,11 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			return
 		end
 		local startText = (type(initialText) == "string") and initialText or ""
-		if not isOpen then
-			winBox.Text = startText
-		elseif startText ~= "" then
+		if not isOpen or startText ~= "" then
+			-- the text set from here is the new starting point of the tracking
+			trackPrev = startText
+			bestQuery = (startText ~= "") and startText or ""
+			bestMatches = (startText ~= "") and 1 or 0
 			winBox.Text = startText
 		end
 		topBox.Text = ""
@@ -7766,10 +7856,31 @@ function LV.BuildSearchWindow(topBox: TextBox)
 
 	-- Events
 	winBox:GetPropertyChangedSignal("Text"):Connect(function()
-		clearBtn.Visible = winBox.Text ~= ""
+		local newText = winBox.Text
+		clearBtn.Visible = newText ~= ""
 		if isOpen then
 			RefreshResults()
 		end
+		if newText == trackPrev then
+			return -- set from code (opening the window): nothing to track
+		end
+		local trimmed = tostring(string.gsub(newText, "^%s*(.-)%s*$", "%1"))
+		if trimmed == "" then
+			-- the text was deleted: the search that was typed gets saved now
+			if isOpen and bestQuery ~= "" and bestMatches > 0 then
+				RecordSearch(bestQuery)
+			end
+			bestQuery = ""
+			bestMatches = 0
+		else
+			-- deleting letters keeps what was typed; anything else (typing, picking a history entry) replaces it
+			local isDeletion = #newText < #trackPrev and string.find(trackPrev, newText, 1, true) ~= nil
+			if not isDeletion then
+				bestQuery = newText
+				bestMatches = lastMatches
+			end
+		end
+		trackPrev = newText
 	end)
 	winBox.FocusLost:Connect(function(enterPressed: boolean)
 		if enterPressed then
