@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.00
+-- ELGATO UI LIBRARY - V5.01
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -6921,7 +6921,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	filterCatcher.Text = ""
 	filterCatcher.AutoButtonColor = false
 	filterCatcher.Visible = false
-	filterCatcher.ZIndex = ZB + 9
+	filterCatcher.ZIndex = ZB + 39
 	filterCatcher.Parent = card
 
 	local FILTER_PANEL_W = 168
@@ -6933,7 +6933,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	filterPanel.BorderSizePixel = 0
 	filterPanel.Visible = false
 	filterPanel.Active = true
-	filterPanel.ZIndex = ZB + 10
+	filterPanel.ZIndex = ZB + 40
 	filterPanel.Parent = card
 	Corner(filterPanel, 12)
 	local filterPanelStroke = Instance.new("UIStroke")
@@ -6968,7 +6968,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		optBtn.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
 		optBtn.Text = ""
 		optBtn.AutoButtonColor = false
-		optBtn.ZIndex = ZB + 11
+		optBtn.ZIndex = ZB + 41
 		optBtn.Parent = filterPanel
 		Corner(optBtn, 8)
 		LV.ApplyHoverBrighten(optBtn, optBtn, function()
@@ -6980,7 +6980,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		box.Position = UDim2.new(0, 8, 0.5, -8)
 		box.BackgroundColor3 = ThemeState.AccentLine
 		box.BorderSizePixel = 0
-		box.ZIndex = ZB + 12
+		box.ZIndex = ZB + 42
 		box.Parent = optBtn
 		Corner(box, 5)
 		local boxStroke = Instance.new("UIStroke")
@@ -6993,7 +6993,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		tick.Position = UDim2.new(0.5, -6, 0.5, -6)
 		tick.BackgroundTransparency = 1
 		tick.ImageColor3 = TXT
-		tick.ZIndex = ZB + 13
+		tick.ZIndex = ZB + 43
 		tick.Parent = box
 		ApplyIconToImageLabel(tick, "check", "lucide")
 
@@ -7006,7 +7006,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		optLbl.Font = Enum.Font.GothamMedium
 		optLbl.TextSize = 11
 		optLbl.TextXAlignment = Enum.TextXAlignment.Left
-		optLbl.ZIndex = ZB + 12
+		optLbl.ZIndex = ZB + 42
 		optLbl.Parent = optBtn
 
 		local function Paint()
@@ -7277,7 +7277,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 				rowFrame.BackgroundColor3 = ROW_BG
 				rowFrame.BackgroundTransparency = 0
 				rowFrame.BorderSizePixel = 0
-				rowFrame.ZIndex = 46
+				rowFrame.ZIndex = 56
 				rowFrame.Parent = drop
 
 				local rowCorner = Instance.new("UICorner")
@@ -7289,7 +7289,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 				rowHit.BackgroundTransparency = 1
 				rowHit.Text = ""
 				rowHit.AutoButtonColor = false
-				rowHit.ZIndex = 47
+				rowHit.ZIndex = 57
 				rowHit.Parent = rowFrame
 				rowHit.MouseButton1Click:Connect(function()
 					RecordSearch(winBox.Text)
@@ -7308,8 +7308,9 @@ function LV.BuildSearchWindow(topBox: TextBox)
 				rowLbl.TextSize = 11
 				rowLbl.TextXAlignment = Enum.TextXAlignment.Left
 				rowLbl.TextTruncate = Enum.TextTruncate.AtEnd
-				rowLbl.ZIndex = 48
-				rowLbl.Parent = rowHit
+				rowLbl.ZIndex = 58 -- above the click area of the row
+				rowLbl.Active = false
+				rowLbl.Parent = rowFrame
 
 				if item.Kind == "Toggle" then
 					local isOn = item.GetState and item.GetState()
@@ -7320,7 +7321,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					swBg.BackgroundTransparency = 0.15
 					swBg.Text = ""
 					swBg.AutoButtonColor = false
-					swBg.ZIndex = 49
+					swBg.ZIndex = 59
 					swBg.Parent = rowFrame
 
 					local swCorner = Instance.new("UICorner")
@@ -7331,7 +7332,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					swKnob.Size = UDim2.new(0, 14, 0, 14)
 					swKnob.Position = isOn and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
 					swKnob.BackgroundColor3 = TXT
-					swKnob.ZIndex = 50
+					swKnob.ZIndex = 60
 					swKnob.Parent = swBg
 
 					local swKnobCorner = Instance.new("UICorner")
@@ -7374,7 +7375,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					qtyBox.TextSize = 10
 					qtyBox.TextXAlignment = Enum.TextXAlignment.Center
 					qtyBox.ClearTextOnFocus = false
-					qtyBox.ZIndex = 49
+					qtyBox.ZIndex = 59
 					qtyBox.Parent = rowFrame
 
 					local qbCorner = Instance.new("UICorner")
@@ -7388,7 +7389,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					miniTrack.BackgroundTransparency = 0.15
 					miniTrack.Text = ""
 					miniTrack.AutoButtonColor = false
-					miniTrack.ZIndex = 49
+					miniTrack.ZIndex = 59
 					miniTrack.Parent = rowFrame
 
 					local mtCorner = Instance.new("UICorner")
@@ -7403,7 +7404,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					miniFill.Size = UDim2.new(math.clamp(initRatio, 0, 1), 0, 1, 0)
 					miniFill.BackgroundColor3 = ThemeState.AccentLine
 					miniFill.BorderSizePixel = 0
-					miniFill.ZIndex = 50
+					miniFill.ZIndex = 60
 					miniFill.Parent = miniTrack
 
 					local mfCorner = Instance.new("UICorner")
@@ -7486,7 +7487,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					clickIconBtn.BackgroundTransparency = 0.2
 					clickIconBtn.Text = ""
 					clickIconBtn.AutoButtonColor = false
-					clickIconBtn.ZIndex = 49
+					clickIconBtn.ZIndex = 59
 					clickIconBtn.Parent = rowFrame
 
 					local ciCorner = Instance.new("UICorner")
@@ -7501,7 +7502,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					playMiniImg.Position = UDim2.new(0.5, -6.5, 0.5, -6.5)
 					playMiniImg.BackgroundTransparency = 1
 					playMiniImg.ImageColor3 = TXT
-					playMiniImg.ZIndex = 50
+					playMiniImg.ZIndex = 60
 					playMiniImg.Parent = clickIconBtn
 					ApplyIconToImageLabel(playMiniImg, "play", "lucide")
 
@@ -7533,7 +7534,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					qBox.TextXAlignment = Enum.TextXAlignment.Left
 					qBox.TextTruncate = Enum.TextTruncate.AtEnd
 					qBox.ClearTextOnFocus = false
-					qBox.ZIndex = 49
+					qBox.ZIndex = 59
 					qBox.Parent = rowFrame
 
 					local qbCorner = Instance.new("UICorner")
@@ -7566,7 +7567,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 						actBtn.TextSize = 9
 						actBtn.TextTruncate = Enum.TextTruncate.AtEnd
 						actBtn.AutoButtonColor = false
-						actBtn.ZIndex = 49
+						actBtn.ZIndex = 59
 						actBtn.Parent = rowFrame
 						local abCorner = Instance.new("UICorner")
 						abCorner.CornerRadius = UDim.new(0, 6)
@@ -7591,7 +7592,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 					swatchBtn.BackgroundTransparency = item.GetAlpha and math.clamp(1 - item.GetAlpha(), 0, 0.9) or 0
 					swatchBtn.Text = ""
 					swatchBtn.AutoButtonColor = false
-					swatchBtn.ZIndex = 49
+					swatchBtn.ZIndex = 59
 					swatchBtn.Parent = rowFrame
 
 					local swCorner = Instance.new("UICorner")
@@ -7644,7 +7645,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 			emptyLbl.TextColor3 = MUTED
 			emptyLbl.Font = Enum.Font.Gotham
 			emptyLbl.TextSize = 11
-			emptyLbl.ZIndex = 46
+			emptyLbl.ZIndex = 56
 			emptyLbl.Parent = drop
 		end
 
