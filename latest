@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.05
+-- ELGATO UI LIBRARY - V5.09
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -2954,6 +2954,34 @@ local ConfirmOverlay: Frame? = nil
 local PopupOverlay: Frame? = nil
 local SearchDropdown: Frame? = nil -- backdrop of the search window
 
+-- Backdrop click handlers of every modal window (colorpicker, view all colors, confirmation, popups, search).
+-- A simple click (without dragging) on the top bar closes the top-most visible one, exactly like clicking its dark backdrop.
+LV.ModalBackdropClicks = {} :: { { Backdrop: GuiObject, Click: () -> () } }
+
+-- Registers a modal and returns the same handler, so it can be connected to the backdrop button in one expression
+function LV.RegisterModalBackdrop(backdrop: GuiObject, onClick: () -> ()): () -> ()
+	table.insert(LV.ModalBackdropClicks, { Backdrop = backdrop, Click = onClick })
+	return onClick
+end
+
+function LV.CloseTopModal(): boolean
+	local best: { Backdrop: GuiObject, Click: () -> () }? = nil
+	local bestZ = -math.huge
+	for _, entry in ipairs(LV.ModalBackdropClicks) do
+		local b = entry.Backdrop
+		-- the highest ZIndex is the one on top (a later registered modal wins ties)
+		if b.Parent and b.Visible and b.ZIndex >= bestZ then
+			best = entry
+			bestZ = b.ZIndex
+		end
+	end
+	if best then
+		best.Click()
+		return true
+	end
+	return false
+end
+
 function LV.IsBlockedByOverlay(guiObj: GuiObject?): boolean
 	if not guiObj then
 		return false
@@ -4338,12 +4366,12 @@ do
 
 		closeXBtn.MouseButton1Click:Connect(CloseWindow)
 		closeBtn.MouseButton1Click:Connect(CloseWindow)
-		blockerBtn.MouseButton1Click:Connect(function()
+		blockerBtn.MouseButton1Click:Connect(LV.RegisterModalBackdrop(backdrop, function()
 			if PointerIsOverGui(card, LV.GetGuiOriginOffset()) then
 				return
 			end
 			CloseWindow()
-		end)
+		end))
 
 		LV.TrackConn(UserInputService.InputBegan:Connect(function(inp)
 			if not backdrop.Visible or closing or not IsTopPicker(token) then
@@ -6190,12 +6218,12 @@ do
 			CloseColorPickerModal(false)
 		end)
 		-- Click on the dark backdrop = Cancel
-		blockerBtn.MouseButton1Click:Connect(function()
+		blockerBtn.MouseButton1Click:Connect(LV.RegisterModalBackdrop(backdrop, function()
 			if PointerIsOverGui(PickerCard, LV.GetGuiOriginOffset()) then
 				return
 			end
 			CloseColorPickerModal(false)
-		end)
+		end))
 		applyPickerBtn.MouseButton1Click:Connect(function()
 			CloseColorPickerModal(true)
 		end)
@@ -7941,12 +7969,12 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	end)
 	closeXBtn.MouseButton1Click:Connect(Close)
 	-- Click on the dark backdrop = close
-	blockerBtn.MouseButton1Click:Connect(function()
+	blockerBtn.MouseButton1Click:Connect(LV.RegisterModalBackdrop(backdrop, function()
 		if PointerIsOverGui(card, LV.GetGuiOriginOffset()) then
 			return
 		end
 		Close()
-	end)
+	end))
 	-- Esc closes it (unless a window opened from it, like the colorpicker, is on top)
 	LV.TrackConn(UserInputService.InputBegan:Connect(function(inp)
 		if inp.KeyCode ~= Enum.KeyCode.Escape or not isOpen then
@@ -8059,7 +8087,8 @@ function LV.ClaimPress(input: InputObject, onWin: (() -> ())?, prio: number?)
 	end
 end
 
-function LV.BindSoftDragSurface(surface: GuiObject)
+-- onClick (optional): called when the press ends without having moved (a click, not a drag)
+function LV.BindSoftDragSurface(surface: GuiObject, onClick: (() -> ())?)
 	surface.InputBegan:Connect(function(input)
 		if LV.resizingState.value or LV.resizingState.fullscreen then
 			return
@@ -8080,9 +8109,20 @@ function LV.BindSoftDragSurface(surface: GuiObject)
 					LV.draggingState.value = false
 					return
 				end
+				local isTouch = input.UserInputType == Enum.UserInputType.Touch
+				local pressPoint = isTouch and Vector2.new(input.Position.X, input.Position.Y)
+					or UserInputService:GetMouseLocation()
 				input.Changed:Connect(function()
 					if input.UserInputState == Enum.UserInputState.End then
 						LV.draggingState.value = false
+						if onClick then
+							local endPoint = isTouch and Vector2.new(input.Position.X, input.Position.Y)
+								or UserInputService:GetMouseLocation()
+							-- barely moved = a click, not a drag
+							if (endPoint - pressPoint).Magnitude < 6 then
+								onClick()
+							end
+						end
 					end
 				end)
 			end, 2)
@@ -8574,14 +8614,14 @@ confirmOutsideBtn.Text = ""
 confirmOutsideBtn.AutoButtonColor = false
 confirmOutsideBtn.ZIndex = 50
 confirmOutsideBtn.Parent = LV.cOverlay
-confirmOutsideBtn.MouseButton1Click:Connect(function()
+confirmOutsideBtn.MouseButton1Click:Connect(LV.RegisterModalBackdrop(LV.cOverlay, function()
 	if PointerIsOverGui(LV.ConfirmBox, LV.GetGuiOriginOffset()) then
 		return
 	end
 	if LV.cOverlay.Visible and LV.ConfirmBox.GroupTransparency < 0.5 then
 		HideConfirmModal(nil)
 	end
-end)
+end))
 
 AcceptCloseBtn.MouseButton1Click:Connect(function()
 	HideConfirmModal(function()
@@ -8845,14 +8885,14 @@ popupOutsideBtn.Text = ""
 popupOutsideBtn.AutoButtonColor = false
 popupOutsideBtn.ZIndex = 75
 popupOutsideBtn.Parent = LV.pOverlay
-popupOutsideBtn.MouseButton1Click:Connect(function()
+popupOutsideBtn.MouseButton1Click:Connect(LV.RegisterModalBackdrop(LV.pOverlay, function()
 	if PointerIsOverGui(LV.PopupCard, LV.GetGuiOriginOffset()) then
 		return
 	end
 	if LV.pOverlay.Visible and LV.PopupCard.GroupTransparency < 0.5 then
 		ClosePopupModal(false)
 	end
-end)
+end))
 LV.PopupContinueBtn.MouseButton1Click:Connect(function()
 	ClosePopupModal(true)
 end)
@@ -9260,6 +9300,7 @@ end
 -- MOVE / RESIZE WITH A MODAL WINDOW OPEN
 -- The dark backdrops (colorpicker, confirmation, popups) cover the top bar and the resize corner.
 -- Transparent "proxies" are created above the modal and only exist while a modal is visible.
+-- Holding and dragging a proxy moves the window; a simple click on it closes the modal that is on top.
 -- ==========================================
 local ModalPassThroughProxies: { GuiObject } = {}
 
@@ -9286,7 +9327,10 @@ local function MakeModalDragProxy(source: GuiObject, name: string)
 	source:GetPropertyChangedSignal("Position"):Connect(Sync)
 	source:GetPropertyChangedSignal("AnchorPoint"):Connect(Sync)
 
-	LV.BindSoftDragSurface(proxy)
+	-- hold and drag = moves the window; a simple click = closes the modal on top, like its dark backdrop
+	LV.BindSoftDragSurface(proxy, function()
+		LV.CloseTopModal()
+	end)
 	ModalPassThroughProxies[#ModalPassThroughProxies + 1] = proxy
 	return proxy
 end
@@ -10876,6 +10920,7 @@ end
 -- A single line for the whole sidebar that moves up or down to the chosen tab (damped spring:
 -- accelerates, brakes softly and stretches a bit while traveling). It follows scroll and sections instantly;
 -- if the active tab sits inside a closed section, the line parks at that section's header.
+-- When its size changes (for example tab -> section header) it shrinks or grows smoothly instead of jumping.
 -- ==========================================
 local ActiveTabButton: GuiObject? = nil
 local SidebarSectionByClip: { [Instance]: { Header: GuiObject } } = {}
@@ -10916,6 +10961,9 @@ elevatorCorner.Parent = LV.ElevatorLine
 LV.BindTheme(function()
 	LV.ElevatorLine.BackgroundColor3 = ThemeState.AccentLine
 end)
+
+-- Animated base height of the line (kept in a table so it does not use another local variable)
+LV.ElevatorSize = { H = 18, V = 0 }
 
 do
 	local OMEGA = 20 -- spring stiffness (higher = shorter travel)
@@ -10965,6 +11013,7 @@ do
 
 		if not initialized then
 			posY, velY, posX, velX = ty, 0, tx, 0
+			LV.ElevatorSize.H, LV.ElevatorSize.V = baseH, 0
 			initialized = true
 		elseif target == lastTarget then
 			-- same target: scroll/layout moved it, the line follows without delay
@@ -10985,7 +11034,17 @@ do
 			posX, velX = tx, 0
 		end
 
-		local h = baseH + math.min(math.abs(velY) * 0.03, 24)
+		-- Size spring (critically damped, no overshoot): the line shrinks or grows around its center
+		-- when the target needs another height (for example going from a tab to a section header)
+		local sizeAnim = LV.ElevatorSize
+		local SIZE_OMEGA = 22
+		sizeAnim.V += (-2 * SIZE_OMEGA * sizeAnim.V - SIZE_OMEGA * SIZE_OMEGA * (sizeAnim.H - baseH)) * dt
+		sizeAnim.H += sizeAnim.V * dt
+		if math.abs(sizeAnim.H - baseH) < 0.02 and math.abs(sizeAnim.V) < 0.05 then
+			sizeAnim.H, sizeAnim.V = baseH, 0
+		end
+
+		local h = sizeAnim.H + math.min(math.abs(velY) * 0.03, 24)
 		LV.ElevatorLine.Size = UDim2.fromOffset(3, h)
 		LV.ElevatorLine.Position = UDim2.fromOffset(math.floor(posX + 0.5), math.floor(posY - h * 0.5 + 0.5))
 
@@ -14276,7 +14335,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		local windowSub = subTabs[Tr("SubTabWindow")]
 
 		-- ==========================================
-		-- WINDOW SUB-TAB: window settings. Only the snow speed, the snow color and the hide/show key are saved in the configs
+		-- WINDOW SUB-TAB: window settings. Only the snow toggle, the snow speed, the snow color and the hide/show key are saved in the configs
 		-- ==========================================
 		if windowSub then
 			-- Window hide/show key (saved inside each config as "WindowKeybind")
@@ -14360,12 +14419,13 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 			windowSub:CreateDivider()
 
 			local snowFx = LV.CreateSnowFall()
+			-- On by default: the toggle below starts on too (toggles do not fire their callback when they are created)
+			snowFx.SetEnabled(true)
 
 			windowSub:CreateToggle({
 				Name = Tr("WinSnow"),
 				Flag = "__Window_SnowFall",
-				Saveable = false,
-				Default = false,
+				Default = true,
 				Description = Tr("WinSnowDesc"),
 				ShowKeybind = false,
 				Callback = function(v)
