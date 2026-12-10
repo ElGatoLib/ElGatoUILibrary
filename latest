@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.03
+-- ELGATO UI LIBRARY - V5.05
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -93,8 +93,6 @@ SubTabWindow = "Ventana",
 WinBlur = "Desenfoque de fondo (blur)",
 WinBlurDesc = "Efecto de vidrio esmerilado detrás de la ventana y las notificaciones.",
 WinTransparency = "Transparencia de la ventana (%)",
-WinElemAnim = "Animación de elementos",
-WinElemAnimDesc = "Los elementos de cada tab aparecen uno tras otro al abrirlo.",
 WinHeader = "Configuración de la ventana",
 WinSnow = "Snow Fall",
 WinSnowDesc = "Nieve cayendo en el fondo de la ventana (detrás de la interfaz).",
@@ -283,8 +281,6 @@ SubTabWindow = "Window",
 WinBlur = "Background blur",
 WinBlurDesc = "Frosted glass effect behind the window and notifications.",
 WinTransparency = "Window transparency (%)",
-WinElemAnim = "Element animation",
-WinElemAnimDesc = "The elements of each tab appear one after another when it opens.",
 WinHeader = "Window settings",
 WinSnow = "Snow Fall",
 WinSnowDesc = "Snow falling in the window background (behind the interface).",
@@ -2621,7 +2617,14 @@ function LV.GetConfigsRootPath(): string
 	return LV.GetBaseProjectPath() .. "/config"
 end
 
+-- Themes live in <Library>/Themes, outside the configs folder (same idea as the custom colors):
+-- they are kept even if Config.Folder changes, and only the configs live inside Config.Folder.
 function LV.GetThemesRootPath(): string
+	return LV.LibraryFolderName .. "/Themes"
+end
+
+-- Old location of the themes (inside the configs folder): only used to migrate what was already saved there
+function LV.GetLegacyThemesRootPath(): string
 	return LV.GetBaseProjectPath() .. "/themes"
 end
 
@@ -2629,7 +2632,13 @@ function LV.GetDefaultThemeMetaPath(): string
 	return LV.GetThemesRootPath() .. "/_default_theme.json"
 end
 
+-- Dismissed popups are stored next to the themes and custom colors, not inside the configs folder
 function LV.GetDismissedPopupsPath(): string
+	return LV.LibraryFolderName .. "/popups_dismissed.json"
+end
+
+-- Old location (inside the configs folder): only read while the new file does not exist yet
+function LV.GetLegacyDismissedPopupsPath(): string
 	return LV.GetBaseProjectPath() .. "/popups_dismissed.json"
 end
 
@@ -2773,7 +2782,6 @@ function LV.ListSavedThemes(): { string }
 	local listFilesFn = env.listfiles
 	local rootThemes = LV.GetThemesRootPath()
 
-	EnsureFolder(LV.GetBaseProjectPath())
 	EnsureFolder(rootThemes)
 
 	if type(listFilesFn) == "function" then
@@ -2781,7 +2789,7 @@ function LV.ListSavedThemes(): { string }
 			for _, fullPath in ipairs(listFilesFn(rootThemes)) do
 				local pathStr = tostring(fullPath)
 				local clean = string.match(pathStr, "([^/\\]+)$") or pathStr
-				if string.sub(clean, -5) == ".json" and clean ~= "_default_theme.json" then
+				if string.sub(clean, -5) == ".json" and clean ~= "_default_theme.json" and clean ~= "_migrated.json" then
 					local tName = string.sub(clean, 1, -6)
 					-- the base theme is never an option, even if an old "elgato theme.json" is left on disk
 					if tName ~= "" and string.lower(tName) ~= "elgato theme" and not seen[tName] then
@@ -2796,9 +2804,50 @@ function LV.ListSavedThemes(): { string }
 	return names
 end
 
+-- Copies the themes saved in the old location (<Library>/<Folder>/themes) to <Library>/Themes, once per folder.
+-- The old files are left untouched; _migrated.json remembers which folders were already brought over, so a
+-- theme deleted from the new folder is never copied back.
+function LV.MigrateLegacyThemes()
+	if not CanUseWorkspace() then
+		return
+	end
+	local newRoot = LV.GetThemesRootPath()
+	local markerPath = newRoot .. "/_migrated.json"
+	local marker = LoadJsonFile(markerPath)
+	local migrated: { [string]: any } = (type(marker) == "table" and type(marker.Folders) == "table") and marker.Folders
+		or {}
+	if migrated[LV.ConfigFolderPath] == true then
+		return
+	end
+
+	local listFilesFn = env.listfiles
+	local isFileFn = env.isfile
+	local legacyRoot = LV.GetLegacyThemesRootPath()
+	if type(listFilesFn) == "function" and type(isFileFn) == "function" then
+		pcall(function()
+			for _, fullPath in ipairs(listFilesFn(legacyRoot)) do
+				local clean = string.match(tostring(fullPath), "([^/\\]+)$")
+				if clean and string.sub(clean, -5) == ".json" and clean ~= "_migrated.json" then
+					local target = newRoot .. "/" .. clean
+					if not isFileFn(target) then
+						local data = LoadJsonFile(legacyRoot .. "/" .. clean)
+						if type(data) == "table" then
+							SaveJsonFile(newRoot, target, data)
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	migrated[LV.ConfigFolderPath] = true
+	pcall(SaveJsonFile, newRoot, markerPath, { Folders = migrated })
+end
+
 EnsureFolder(LV.GetBaseProjectPath())
 EnsureFolder(LV.GetConfigsRootPath())
 EnsureFolder(LV.GetThemesRootPath())
+LV.MigrateLegacyThemes()
 
 -- ==========================================
 -- DYNAMIC COLOR PALETTE (THEMES) + ALPHA
@@ -3331,15 +3380,15 @@ LV.BindTheme(function()
 end)
 
 -- ==========================================
--- SNOW FALL: nieve cayendo SOLO en el fondo de todo el MainFrame (detrás de la UI)
--- Capa "SnowFallLayer" con ZIndex 2: encima del fondo y del brillo, debajo de BodyContainer (sidebar, tabs, tarjetas).
--- Se maneja desde Settings > Window (toggle + velocidad + color). Devuelve un controlador:
+-- SNOW FALL: snow falling ONLY in the background of the whole MainFrame (behind the UI)
+-- "SnowFallLayer" layer with ZIndex 2: above the background and the sheen, below BodyContainer (sidebar, tabs, cards).
+-- It is driven from Settings > Window (toggle + speed + color). Returns a controller:
 --   snow.SetEnabled(bool) / snow.SetSpeed(1..100) / snow.SetColor(Color3, alpha) / snow.IsEnabled()
 -- ==========================================
 function LV.CreateSnowFall()
 	local snow: any = {}
 	local enabled = false
-	local speedValue = 25 -- caída en px/s = speedValue * 2
+	local speedValue = 25 -- fall speed in px/s = speedValue * 2
 	local flakeColor = Color3.fromRGB(255, 255, 255)
 	local flakeAlpha = 1
 	local layer: Frame? = nil
@@ -3351,7 +3400,7 @@ function LV.CreateSnowFall()
 		return 1 - (1 - base) * flakeAlpha
 	end
 
-	-- Tamaño de la capa en unidades locales (descuenta el UIScale de la ventana)
+	-- Layer size in local units (discounts the window's UIScale)
 	local function GetLayerSize(): (number, number)
 		if not layer then
 			return 0, 0
@@ -3387,7 +3436,7 @@ function LV.CreateSnowFall()
 			X = rng:NextNumber(),
 			Y = rng:NextNumber(-10, math.max(h, 1)),
 			Size = size,
-			Speed = (0.55 + size * 0.17) * rng:NextNumber(0.85, 1.15), -- los copos grandes (más cerca) caen más rápido
+			Speed = (0.55 + size * 0.17) * rng:NextNumber(0.85, 1.15), -- bigger flakes (closer) fall faster
 			Amp = rng:NextNumber(3, 12),
 			Freq = rng:NextNumber(0.6, 1.6),
 			Phase = rng:NextNumber(0, math.pi * 2),
@@ -3395,7 +3444,7 @@ function LV.CreateSnowFall()
 		}
 	end
 
-	-- La cantidad de copos se ajusta al tamaño de la ventana
+	-- The number of flakes adapts to the window size
 	local function SyncCount()
 		local w, h = GetLayerSize()
 		if w <= 0 or h <= 0 then
@@ -3474,7 +3523,7 @@ function LV.CreateSnowFall()
 		return enabled
 	end
 
-	-- Un solo loop por ventana (se desconecta al cerrar el hub). Se pausa si la ventana está oculta.
+	-- A single loop per window (disconnected when the hub closes). Paused while the window is hidden.
 	LV.TrackConn(RunService.Heartbeat:Connect(function(dt)
 		if not enabled or not layer or not layer.Parent then
 			return
@@ -6708,7 +6757,7 @@ if not LV.HideSearchBar then
 	end)
 end
 
--- Sin barra de búsqueda (Config.HideSearchBar) estas funciones no hacen nada
+-- Without a search bar (Config.HideSearchBar) these functions do nothing
 function LV.SetSearchDropdownVisible(_visible: boolean) end
 function LV.RefreshSearchResults(_queryText: string) end
 
@@ -6744,10 +6793,10 @@ function LV.BuildSearchWindow(topBox: TextBox)
 	local closeToken = 0
 	local lastMatches = 0
 	local RefreshResults: () -> () = function() end
-	-- The search is saved in the history when its text is deleted from the search bar
+	-- A search is saved in the history in every way it can end: Enter, the x button of the search bar,
+	-- deleting its whole text, clicking a result and closing the search window.
 	local trackPrev = "" -- text of the search bar the last time it changed
-	local bestQuery = "" -- the longest text typed since the bar was last empty (what gets saved)
-	local bestMatches = 0
+	local bestQuery = "" -- the longest text typed since the bar was last empty (saved when the whole text is deleted)
 
 	local function Corner(inst: Instance, radius: number)
 		local c = Instance.new("UICorner")
@@ -7785,9 +7834,8 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		isOpen = false
 		LV.searchDropdownOpen = false
 		SetFilterOpen(false)
-		if lastMatches > 0 then
-			RecordSearch(winBox.Text)
-		end
+		-- whatever is typed in the search bar when the window closes is saved
+		RecordSearch(winBox.Text)
 		pcall(function()
 			winBox:ReleaseFocus()
 		end)
@@ -7828,8 +7876,7 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		if not isOpen or startText ~= "" then
 			-- the text set from here is the new starting point of the tracking
 			trackPrev = startText
-			bestQuery = (startText ~= "") and startText or ""
-			bestMatches = (startText ~= "") and 1 or 0
+			bestQuery = startText
 			winBox.Text = startText
 		end
 		topBox.Text = ""
@@ -7867,17 +7914,15 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		local trimmed = tostring(string.gsub(newText, "^%s*(.-)%s*$", "%1"))
 		if trimmed == "" then
 			-- the text was deleted: the search that was typed gets saved now
-			if isOpen and bestQuery ~= "" and bestMatches > 0 then
+			if isOpen and bestQuery ~= "" then
 				RecordSearch(bestQuery)
 			end
 			bestQuery = ""
-			bestMatches = 0
 		else
 			-- deleting letters keeps what was typed; anything else (typing, picking a history entry) replaces it
 			local isDeletion = #newText < #trackPrev and string.find(trackPrev, newText, 1, true) ~= nil
 			if not isDeletion then
 				bestQuery = newText
-				bestMatches = lastMatches
 			end
 		end
 		trackPrev = newText
@@ -7888,6 +7933,9 @@ function LV.BuildSearchWindow(topBox: TextBox)
 		end
 	end)
 	clearBtn.MouseButton1Click:Connect(function()
+		-- the text that is about to be erased is saved first (what is visible, not the longest one typed)
+		RecordSearch(winBox.Text)
+		bestQuery = "" -- already handled: erasing it must not save the longest typed text as a second entry
 		winBox.Text = ""
 		FocusSearchBox()
 	end)
@@ -8102,7 +8150,7 @@ end))
 
 LV.showUserCard = type(UserConfig) == "table" and UserConfig.Enabled == true
 local UserCardRefs: any = nil -- references to the user card (used by the profile tab)
-local OpenUserProfileTab: ((boolean?) -> ())? = nil -- assigned further below (true = con animación de salida/entrada)
+local OpenUserProfileTab: ((boolean?) -> ())? = nil -- assigned further below (true = with exit/entrance animation)
 local UserProfileEntry: any = nil -- profile tab entry (to highlight the card when it is active)
 local userCardHeight = LV.showUserCard and 56 or 0
 local sidebarBottomMargin = LV.showUserCard and (userCardHeight + 24) or 16
@@ -8551,6 +8599,10 @@ end)
 local DismissedPopupsMap: { [string]: boolean } = {}
 do
 	local loadedDismissed = LoadJsonFile(LV.GetDismissedPopupsPath())
+	if type(loadedDismissed) ~= "table" then
+		-- the new file does not exist yet: bring over what was saved in the old location
+		loadedDismissed = LoadJsonFile(LV.GetLegacyDismissedPopupsPath())
+	end
 	if type(loadedDismissed) == "table" then
 		for k, v in pairs(loadedDismissed) do
 			if v == true then
@@ -8751,7 +8803,7 @@ LV.DontShowRow.MouseButton1Click:Connect(function()
 		else
 			DismissedPopupsMap[activePopupId] = nil
 		end
-		SaveJsonFile(LV.GetBaseProjectPath(), LV.GetDismissedPopupsPath(), DismissedPopupsMap)
+		SaveJsonFile(LV.LibraryFolderName, LV.GetDismissedPopupsPath(), DismissedPopupsMap)
 	end
 end)
 
@@ -11351,17 +11403,13 @@ end
 -- ELEMENT APPEARANCE ANIMATION (SLIDE FROM THE LEFT, ONE EVERY 0.02 s)
 -- Each element of a tab lives inside a "slot" (transparent Frame with automatic height).
 -- The UIListLayout controls the slot, and the element moves freely inside the slot: this way its position can be animated.
--- Config options: ElementAnimation = false (turn off) / ElementAnimationStep = 0.02 (seconds between elements)
+-- Config option: ElementAnimationStep = 0.02 (seconds between elements). The animation is always on.
 -- ==========================================
 do
 	local STEP = math.max(0.01, tonumber(Config.ElementAnimationStep) or 0.02)
 	local SLIDE_INFO = TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 	local REST = UDim2.new(0, 0, 0, 0)
 	local runningTweens: any = setmetatable({}, { __mode = "k" })
-
-	local function Enabled(): boolean
-		return Config.ElementAnimation ~= false
-	end
 
 	local function StopTween(inner: Instance)
 		local tw = runningTweens[inner]
@@ -11380,7 +11428,7 @@ do
 
 	-- Makes every element of "root" (a tab or a sub-tab) appear, one after another
 	local function PlayEntrance(root: GuiObject)
-		if not Enabled() or not root or not root.Parent then
+		if not root or not root.Parent then
 			return
 		end
 		local token = (root:GetAttribute("ElGatoEntranceToken") or 0) + 1
@@ -11491,7 +11539,7 @@ do
 
 		-- Initial tab: elements are born hidden on the left and the animation starts
 		-- as soon as the tab finishes building (0.18 s with no new elements), so no flicker is seen.
-		if Enabled() then
+		do
 			local pageRoot: Instance? = container
 			while pageRoot and not pageRoot:GetAttribute("ElGatoEntrancePending") do
 				pageRoot = pageRoot.Parent
@@ -11525,13 +11573,13 @@ do
 	end
 
 	-- ------------------------------------------
-	-- DESAPARICIÓN RÁPIDA DEL TAB ANTERIOR (antes de que aparezca el tab nuevo)
-	-- Los elementos visibles del tab que se va (toggles, sliders, botones, etc.) se desvanecen con un fade rápido,
-	-- sin moverse. Cuando terminan se cambia la visibilidad y entra el tab nuevo en escalera.
-	-- El fade sube la transparencia de cada elemento (fondo, textos, imágenes y bordes) y al terminar
-	-- se restauran los valores originales (con el tab ya oculto).
+	-- QUICK FADE-OUT OF THE PREVIOUS TAB (before the new tab appears)
+	-- The visible elements of the tab that is leaving (toggles, sliders, buttons, etc.) fade out quickly,
+	-- without moving. When they finish, visibility is switched and the new tab enters in a staircase.
+	-- The fade raises the transparency of each element (background, texts, images and borders) and when it ends
+	-- the original values are restored (with the tab already hidden).
 	-- ------------------------------------------
-	local EXIT_TIME = 0.15 -- duración del fade de salida
+	local EXIT_TIME = 0.15 -- duration of the exit fade
 	local switchTokens: any = setmetatable({}, { __mode = "k" }) -- una transición pendiente por contenedor
 	local exitingRoots: any = setmetatable({}, { __mode = "k" })
 	local fadeStates: any = setmetatable({}, { __mode = "k" }) -- root -> { entries, t, conn }
@@ -11547,7 +11595,7 @@ do
 		end
 	end
 
-	-- Guarda la transparencia original de un elemento y de todo lo que tiene adentro
+	-- Stores the original transparency of an element and of everything inside it
 	local function CollectFadeEntries(inner: Instance, entries: { any }, seen: { [Instance]: boolean })
 		local function AddInst(o: Instance)
 			if seen[o] then
@@ -11580,7 +11628,7 @@ do
 		end
 	end
 
-	-- t = 0: como es normalmente / t = 1: invisible
+	-- t = 0: as it normally is / t = 1: invisible
 	local function ApplyFade(entries: { any }, t: number)
 		for _, e in ipairs(entries) do
 			(e.Inst :: any)[e.Prop] = e.Orig + (1 - e.Orig) * t
@@ -11602,7 +11650,7 @@ do
 		conn = RunService.Heartbeat:Connect(function(dt)
 			elapsed += dt
 			local a = math.clamp(elapsed / math.max(duration, 0.001), 0, 1)
-			local eased = a * (2 - a) -- arranca rápido y frena al final
+			local eased = a * (2 - a) -- starts fast and brakes at the end
 			st.t = fromT + (toT - fromT) * eased
 			ApplyFade(entries, st.t)
 			if a >= 1 then
@@ -11618,7 +11666,7 @@ do
 		st.conn = conn
 	end
 
-	-- Deja el tab como estaba (opacidad y posiciones originales). Se usa con el tab ya oculto.
+	-- Leaves the tab as it was (original opacity and positions). Used with the tab already hidden.
 	local function ResetSlots(root: Instance?)
 		if not root then
 			return
@@ -11638,7 +11686,7 @@ do
 		end)
 	end
 
-	-- Los elementos que se estaban yendo reaparecen (el usuario volvió a hacer clic en ese tab)
+	-- The elements that were leaving reappear (the user clicked that tab again)
 	local function RestoreSlots(root: Instance?)
 		if not root then
 			return
@@ -11660,15 +11708,15 @@ do
 	end
 
 	local function ExitPage(root: GuiObject, onDone: () -> ())
-		if not Enabled() or not root or not root.Parent then
+		if not root or not root.Parent then
 			onDone()
 			return
 		end
-		-- si todavía estaba entrando, se frena esa entrada
+		-- if it was still entering, that entrance is stopped
 		root:SetAttribute("ElGatoEntranceToken", (root:GetAttribute("ElGatoEntranceToken") or 0) + 1)
 		root:SetAttribute("ElGatoEntrancePending", nil)
 
-		-- ya se estaba desvaneciendo (clics rápidos): sigue desde donde estaba
+		-- it was already fading out (quick clicks): continues from where it was
 		local st = fadeStates[root]
 		if st and st.entries then
 			if st.t >= 0.999 then
@@ -11682,7 +11730,7 @@ do
 		local entries: { any } = {}
 		local seen: { [Instance]: boolean } = {}
 		ForEachSlotInner(root, function(d, inner)
-			-- 1) ¿se ve? (ni el slot ni sus contenedores hasta root están ocultos)
+			-- 1) is it visible? (neither the slot nor its containers up to root are hidden)
 			local shown = true
 			local p: Instance? = d
 			while p and p ~= root do
@@ -11695,7 +11743,7 @@ do
 			if not shown then
 				return
 			end
-			-- 2) ¿está fuera de la vista? (debajo del scroll o dentro de una sección cerrada): no se anima
+			-- 2) is it out of view? (below the scroll or inside a closed section): it is not animated
 			local top = d.AbsolutePosition.Y
 			local a: Instance? = d.Parent
 			while a do
@@ -11716,15 +11764,15 @@ do
 		StartFade(root, entries, 0, 1, EXIT_TIME, onDone)
 	end
 
-	-- Sale el tab anterior -> swap() cambia la visibilidad -> entra el tab nuevo en escalera.
-	-- key: contenedor de las páginas (cada contenedor tiene su propia transición pendiente)
+	-- The previous tab leaves -> swap() changes visibility -> the new tab enters in a staircase.
+	-- key: pages container (each container has its own pending transition)
 	local function Transition(key: Instance, prevRoot: GuiObject, nextRoot: GuiObject, swap: () -> ())
 		switchTokens[key] = (switchTokens[key] or 0) + 1
 		local token = switchTokens[key]
 		exitingRoots[key] = prevRoot
 		ExitPage(prevRoot, function()
 			if switchTokens[key] ~= token then
-				return -- hubo otro clic mientras salía: esta transición quedó vieja
+				return -- there was another click while it was leaving: this transition is stale
 			end
 			exitingRoots[key] = nil
 			swap()
@@ -11733,8 +11781,8 @@ do
 		end)
 	end
 
-	-- Cancela la transición pendiente. Si el tab que se estaba yendo es keepRoot, sus elementos vuelven animados;
-	-- si no, quedan en su lugar (ese tab se va a ocultar igual).
+	-- Cancels the pending transition. If the tab that was leaving is keepRoot, its elements come back animated;
+	-- otherwise they stay in place (that tab is going to be hidden anyway).
 	local function CancelTransition(key: Instance, keepRoot: Instance?)
 		switchTokens[key] = (switchTokens[key] or 0) + 1
 		local ex = exitingRoots[key]
@@ -11749,17 +11797,17 @@ do
 		end
 	end
 
-	-- Selecciona una página de LV.PagesContainer.
-	-- animated == true (clic del usuario): sale el tab anterior y después entra el nuevo.
-	-- Si no (Tab:Select(), buscador, código): cambio instantáneo + entrada en escalera, como siempre.
+	-- Selects a page of LV.PagesContainer.
+	-- animated == true (user click): the previous tab leaves and then the new one enters.
+	-- Otherwise (Tab:Select(), search, code): instant change + staircase entrance, as always.
 	local function SelectPage(target: GuiObject, animated: any)
 		local container = LV.PagesContainer
 		local wasVisible = target.Visible
 		if wasVisible then
-			-- ya está visible: si se estaba yendo (clic rápido en otro tab), vuelve
+			-- it is already visible: if it was leaving (quick click on another tab), it comes back
 			CancelTransition(container, target)
 		end
-		if animated == true and not wasVisible and Enabled() then
+		if animated == true and not wasVisible then
 			local prev: GuiObject? = nil
 			for _, child in ipairs(container:GetChildren()) do
 				if child:IsA("ScrollingFrame") and child.Visible and child ~= target then
@@ -13963,7 +14011,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			RefreshButtonColors(true)
 		end
 
-		-- deferPages = true: solo se mueven la línea y los colores; las páginas se cambian después de la animación de salida
+		-- deferPages = true: only the line and the colors move; the pages are swapped after the exit animation
 		local function ActivateSubTab(chosenName: string, animate: boolean?, deferPages: boolean?)
 			activeSubName = chosenName
 			PlaceIndicators(animate == true)
@@ -14037,7 +14085,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			sBtn.MouseButton1Click:Connect(function()
 				if not LV.IsBlockedByOverlay(sBtn) then
 					if subPage.Visible then
-						-- ya se está viendo (o se estaba yendo por un clic rápido en otro sub-tab): vuelve
+						-- it is already showing (or it was leaving because of a quick click on another sub-tab): it comes back
 						ActivateSubTab(sName, true)
 						WindowFunctions._ElementAnim.CancelTransition(multiContentHolder, subPage)
 					else
@@ -14049,7 +14097,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 							end
 						end
 						if prevPage then
-							-- la línea y los colores cambian ya; sale el sub-tab anterior y después entra este
+							-- the line and colors change right away; the previous sub-tab leaves and then this one enters
 							ActivateSubTab(sName, true, true)
 							WindowFunctions._ElementAnim.Transition(multiContentHolder, prevPage, subPage, function()
 								for k, pageFrame in pairs(subTabPages) do
@@ -14188,8 +14236,8 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		end
 	end)
 
-	-- animated == true solo cuando el usuario hace clic en el tab (sale el anterior y después entra este).
-	-- Tab:Select(), el buscador y el resto del código lo llaman sin argumentos: cambio instantáneo como antes.
+	-- animated == true only when the user clicks the tab (the previous one leaves and then this one enters).
+	-- Tab:Select(), the search and the rest of the code call it without arguments: instant change as before.
 	local function SelectThisTab(animated: any)
 		if LV.IsBlockedByOverlay(TabButton) then
 			return
@@ -14228,7 +14276,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 		local windowSub = subTabs[Tr("SubTabWindow")]
 
 		-- ==========================================
-		-- WINDOW SUB-TAB: window settings (all of them are saved in the selected config)
+		-- WINDOW SUB-TAB: window settings. Only the snow speed, the snow color and the hide/show key are saved in the configs
 		-- ==========================================
 		if windowSub then
 			-- Window hide/show key (saved inside each config as "WindowKeybind")
@@ -14258,6 +14306,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 			windowSub:CreateToggle({
 				Name = Tr("WinBlur"),
 				Flag = "__Window_Blur",
+				Saveable = false,
 				Default = LV.EnableBlurUI,
 				Description = Tr("WinBlurDesc"),
 				ShowKeybind = false,
@@ -14272,6 +14321,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 			windowSub:CreateSlider({
 				Name = Tr("WinTransparency"),
 				Flag = "__Window_Transparency",
+				Saveable = false,
 				Min = 0,
 				Max = 80,
 				Default = math.floor(LV.rawTransparency * 100 + 0.5),
@@ -14285,17 +14335,6 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						LV.ApplyVisibilityVisual()
 					end
 					LV.BroadcastThemeUpdate() -- repaints what depends on the panel transparency and the bg image
-				end,
-			})
-
-			windowSub:CreateToggle({
-				Name = Tr("WinElemAnim"),
-				Flag = "__Window_ElementAnimation",
-				Default = Config.ElementAnimation ~= false,
-				Description = Tr("WinElemAnimDesc"),
-				ShowKeybind = false,
-				Callback = function(v)
-					Config.ElementAnimation = v == true
 				end,
 			})
 
@@ -14317,7 +14356,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				end,
 			})
 
-			-- Divider debajo de lo que ya había + ajustes de Snow Fall (nieve en el fondo de la ventana)
+			-- Divider below the settings above + Snow Fall settings (snow in the window background)
 			windowSub:CreateDivider()
 
 			local snowFx = LV.CreateSnowFall()
@@ -14325,6 +14364,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 			windowSub:CreateToggle({
 				Name = Tr("WinSnow"),
 				Flag = "__Window_SnowFall",
+				Saveable = false,
 				Default = false,
 				Description = Tr("WinSnowDesc"),
 				ShowKeybind = false,
