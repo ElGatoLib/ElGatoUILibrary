@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.11
+-- ELGATO UI LIBRARY - V5.13
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -11909,56 +11909,38 @@ do
 end
 
 -- ==========================================
--- SCRIPT CARD KIT (helpers of Tab:CreateScriptCard)
--- Turns a script link (ScriptBlox, Rscripts, HaxHell, Roblox Scripts, a raw link) or a loadstring into
--- { title, game, views, thumbnail, source }, loads thumbnails and runs the script.
+-- SCRIPT CARD IMAGE (thumbnail finder of Tab:CreateScriptCard)
+-- Given the link of a script page (ScriptBlox, Rscripts, HaxHell, Roblox Scripts, any page) it tries, in order:
+--   1) the site's own API (ScriptBlox, Rscripts)
+--   2) every image the page exposes (og:image, twitter:image, JSON data, <img> tags, Next.js image urls)
+--   3) the Roblox game icon, when a game id can be found
+-- Roblox only reads PNG and JPEG, so the images are requested without "webp" in the Accept header
+-- (sites that honor it send PNG / JPEG) and every candidate is checked by its first bytes.
 -- It lives in its own function so it does not use the chunk's local variables.
 -- ==========================================
-LV.ScriptCardKit = (function()
+LV.ScriptCardImage = (function()
 	local Kit = {}
-	local imageCache: { [string]: any } = {}
-
-	local SITES = {
-		{ Host = "scriptblox.com", Name = "ScriptBlox" },
-		{ Host = "rscripts.net", Name = "Rscripts" },
-		{ Host = "haxhell.com", Name = "HaxHell" },
-		{ Host = "roblox-scripts.com", Name = "Roblox Scripts" },
-		{ Host = "robloxscripts.com", Name = "Roblox Scripts" },
-	}
-
-	local function SiteOf(host: string): string?
-		for _, s in ipairs(SITES) do
-			if host == s.Host or string.sub(host, -(#s.Host + 1)) == "." .. s.Host then
-				return s.Name
-			end
-		end
-		return nil
-	end
+	local cache: { [string]: any } = {}
+	local USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
 	local function Trim(s: string): string
 		return (string.gsub(s, "^%s*(.-)%s*$", "%1"))
 	end
 
 	local function DecodeEntities(s: string): string
-		local function chr(n: number?): string
-			if not n then
-				return ""
-			end
-			local ok, ch = pcall(utf8.char, n)
-			return ok and ch or ""
-		end
-		s = string.gsub(s, "&#[xX](%x+);", function(h)
-			return chr(tonumber(h, 16))
-		end)
-		s = string.gsub(s, "&#(%d+);", function(d)
-			return chr(tonumber(d))
-		end)
 		s = string.gsub(s, "&quot;", '"')
+		s = string.gsub(s, "&#39;", "'")
 		s = string.gsub(s, "&apos;", "'")
 		s = string.gsub(s, "&lt;", "<")
 		s = string.gsub(s, "&gt;", ">")
 		s = string.gsub(s, "&amp;", "&")
 		return s
+	end
+
+	local function PercentDecode(s: string): string
+		return (string.gsub(s, "%%(%x%x)", function(h)
+			return string.char(tonumber(h, 16))
+		end))
 	end
 
 	local function Hash(s: string): string
@@ -11969,26 +11951,30 @@ LV.ScriptCardKit = (function()
 		return string.format("%08x", h)
 	end
 
-	-- GET with the executor's HttpGet, falling back to its request function
-	local function Http(url: string): (boolean, string)
-		local okGet, res = pcall(function()
-			return game:HttpGet(url)
-		end)
-		if okGet and type(res) == "string" and res ~= "" then
-			return true, res
-		end
+	-- GET with the executor's request function (custom headers), falling back to HttpGet
+	local function Req(url: string, accept: string): string?
 		local e = GetEnvTable()
 		local reqFn = e.request or e.http_request or (type(e.syn) == "table" and e.syn.request) or nil
 		if type(reqFn) == "function" then
-			local okReq, resp = pcall(reqFn, { Url = url, Method = "GET" })
-			if okReq and type(resp) == "table" and type(resp.Body) == "string" and resp.Body ~= "" then
+			local ok, resp = pcall(reqFn, {
+				Url = url,
+				Method = "GET",
+				Headers = { ["Accept"] = accept, ["User-Agent"] = USER_AGENT },
+			})
+			if ok and type(resp) == "table" and type(resp.Body) == "string" and resp.Body ~= "" then
 				local code = resp.StatusCode
 				if code == nil or (code >= 200 and code < 300) then
-					return true, resp.Body
+					return resp.Body
 				end
 			end
 		end
-		return false, tostring(res)
+		local ok2, body = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if ok2 and type(body) == "string" and body ~= "" then
+			return body
+		end
+		return nil
 	end
 
 	local function Json(body: string): any
@@ -12001,8 +11987,14 @@ LV.ScriptCardKit = (function()
 		return nil
 	end
 
-	local function AbsUrl(u: any, base: string): string?
-		if type(u) ~= "string" or u == "" then
+	local function Absolute(u: any, base: string): string?
+		if type(u) ~= "string" then
+			return nil
+		end
+		u = Trim(DecodeEntities(u))
+		u = string.gsub(u, "\\u002[Ff]", "/")
+		u = string.gsub(u, "\\/", "/")
+		if u == "" or string.sub(u, 1, 5) == "data:" then
 			return nil
 		end
 		if string.match(u, "^https?://") then
@@ -12017,21 +12009,6 @@ LV.ScriptCardKit = (function()
 		return base .. "/" .. u
 	end
 
-	-- Removes a trailing " - <site>" / " | <site>" from a page title
-	local function CleanTitle(title: string?, siteName: string): string?
-		if not title or title == "" then
-			return nil
-		end
-		local lowT, lowS = string.lower(title), string.lower(siteName)
-		for _, sep in ipairs({ " - ", " | ", " – ", " — ", " :: " }) do
-			local tail = sep .. lowS
-			if #lowT > #tail and string.sub(lowT, -#tail) == tail then
-				return Trim(string.sub(title, 1, #title - #tail))
-			end
-		end
-		return title
-	end
-
 	local function MetaContent(html: string, prop: string): string?
 		for tag in string.gmatch(html, "<meta%s[^>]*>") do
 			local key = string.match(tag, "property%s*=%s*[\"']([^\"']+)[\"']")
@@ -12040,293 +12017,223 @@ LV.ScriptCardKit = (function()
 				local content = string.match(tag, "content%s*=%s*\"([^\"]*)\"")
 					or string.match(tag, "content%s*=%s*'([^']*)'")
 				if content and content ~= "" then
-					return Trim(DecodeEntities(content))
+					return content
 				end
 			end
 		end
 		return nil
 	end
 
-	local function PageMeta(url: string): { [string]: any }
-		local meta: { [string]: any } = {}
-		local ok, html = Http(url)
-		if not ok then
-			return meta
+	-- Every image url the page exposes, most meaningful first
+	local function PageImages(html: string, base: string): { string }
+		local list: { string } = {}
+		local seen: { [string]: boolean } = {}
+		local function add(raw: any)
+			local u = Absolute(raw, base)
+			if not u or seen[u] or #list >= 14 then
+				return
+			end
+			local low = string.lower(u)
+			if string.find(low, ".svg", 1, true) or string.find(low, "favicon", 1, true)
+				or string.find(low, "logo", 1, true) or string.find(low, "avatar", 1, true)
+				or string.find(low, "sprite", 1, true) then
+				return
+			end
+			seen[u] = true
+			table.insert(list, u)
+			-- Next.js optimized image: also try the original file it points to
+			local original = string.match(u, "/_next/image%?[^\"']-url=([^&]+)")
+			if original then
+				local decoded = Absolute(PercentDecode(original), base)
+				if decoded and not seen[decoded] then
+					seen[decoded] = true
+					table.insert(list, decoded)
+				end
+			end
 		end
-		meta.Html = html
-		meta.Title = MetaContent(html, "og:title")
-		if not meta.Title then
-			local t = string.match(html, "<title>(.-)</title>")
-			meta.Title = t and Trim(DecodeEntities(t)) or nil
+
+		for _, prop in ipairs({ "og:image", "og:image:secure_url", "og:image:url", "twitter:image", "twitter:image:src" }) do
+			add(MetaContent(html, prop))
 		end
-		meta.Image = MetaContent(html, "og:image")
-		return meta
+		add(string.match(html, "<link[^>]-rel=[\"']image_src[\"'][^>]-href=[\"']([^\"']+)[\"']"))
+		for _, key in ipairs({ "image", "imageUrl", "thumbnail", "thumbnailUrl", "img", "imgurl", "cover" }) do
+			for u in string.gmatch(html, '"' .. key .. '"%s*:%s*"([^"]+)"') do
+				add(u)
+			end
+		end
+		for u in string.gmatch(html, "<img[^>]-src=[\"']([^\"']+)[\"']") do
+			add(u)
+		end
+		return list
 	end
 
-	-- Finds the script a page loads: game:HttpGet("https://...") inside its text
-	local function ExtractHostedUrl(html: string): string?
-		local text = DecodeEntities(html)
-		return string.match(text, "HttpGet%a*%s*%(%s*\"(https?://[^\"]+)\"")
-			or string.match(text, "HttpGet%a*%s*%(%s*'(https?://[^']+)'")
-			or string.match(text, "HttpGet%a*%s*%(%s*%[%[(https?://[^%]]+)%]%]")
-	end
-
-	function Kit.FormatViews(n: any): string?
-		local v = tonumber(n)
-		if not v or v < 0 then
-			return nil
-		end
-		if v >= 1000000 then
-			return (string.gsub(string.format("%.1fM", v / 1000000), "%.0M", "M"))
-		elseif v >= 1000 then
-			return (string.gsub(string.format("%.1fK", v / 1000), "%.0K", "K"))
-		end
-		return tostring(math.floor(v))
-	end
-
-	-- Reads everything it can about the script. Never throws. info.GetSource() returns (code, errorMessage).
-	function Kit.Resolve(input: string): { [string]: any }
-		local text = Trim(input)
-		local info: { [string]: any } = { Kind = "code", Site = "Loadstring" }
-
-		if text == "" then
-			info.Error = "No script was given"
-			return info
-		end
-
-		local function FetchRaw(url: string): (string?, string?)
-			local ok, body = Http(url)
-			if ok then
-				return body, nil
-			end
-			return nil, "Could not download the script (" .. url .. ")"
-		end
-
-		-- Anything that is not a plain link is treated as the script itself (a loadstring or code)
-		local isLink = string.match(text, "^https?://") ~= nil and string.find(text, "%s") == nil
-		if not isLink then
-			info.Source = text
-			info.GetSource = function()
-				return text, nil
-			end
-			-- a loadstring that points to a script of a known site still shows that site as the platform
-			local hosted = string.match(text, "HttpGet%a*%s*%(%s*[\"'](https?://[^\"']+)[\"']")
-			if hosted then
-				local h = string.match(hosted, "^https?://([^/%?#]+)")
-				local siteName = h and SiteOf(string.lower((string.gsub(h, "^www%.", ""))))
-				if siteName then
-					info.Site = siteName
-				end
-			end
-			return info
-		end
-
-		info.Url = text
-		local host, path = string.match(text, "^https?://([^/%?#]+)([^%?#]*)")
-		host = string.lower((string.gsub(host or "", "^www%.", "")))
-		path = path or ""
-		local site = SiteOf(host)
-		info.Site = site or host
-		info.Kind = "raw"
-
-		-- ScriptBlox: public API (title, game, views, thumbnail and the code itself)
-		if site == "ScriptBlox" then
-			local slug = string.match(path, "^/script/([^/]+)")
-			if slug then
-				info.Kind = "scriptblox"
-				local ok, body = Http("https://scriptblox.com/api/script/" .. slug)
-				local data = ok and Json(body) or nil
-				local s = type(data) == "table" and data.script or nil
-				if type(s) == "table" then
-					info.Title = type(s.title) == "string" and s.title or nil
-					info.Views = tonumber(s.views)
-					info.ImageUrl = AbsUrl(s.image, "https://scriptblox.com")
-					info.HasKey = s.key == true or (type(s.keyLink) == "string" and s.keyLink ~= "")
-					if type(s.game) == "table" then
-						info.GameName = type(s.game.name) == "string" and s.game.name or nil
-						info.GameImageUrl = AbsUrl(s.game.imageUrl, "https://scriptblox.com")
-						info.PlaceId = tonumber(s.game.gameId)
-					end
-					if type(s.script) == "string" and s.script ~= "" then
-						info.Source = s.script
-					end
-				end
-				info.GetSource = function()
-					if info.Source then
-						return info.Source, nil
-					end
-					return FetchRaw("https://scriptblox.com/api/script/raw/" .. slug)
-				end
-				return info
-			end
-		end
-
-		-- Rscripts: API first, then the page's own meta tags. The code comes from /raw/<slug>.
-		if site == "Rscripts" then
-			local slug = string.match(path, "^/script/([^/]+)")
-			if slug then
-				info.Kind = "rscripts"
-				local ok, body = Http("https://rscripts.net/api/v2/script?id=" .. slug)
-				local data = ok and Json(body) or nil
-				local s = type(data) == "table" and data.script or nil
-				if type(s) == "table" and s.title == nil then
-					s = s[1] -- the API wraps the script in a list
-				end
-				if type(s) == "table" then
-					info.Title = type(s.title) == "string" and s.title or nil
-					info.Views = tonumber(s.views)
-					info.ImageUrl = AbsUrl(s.image, "https://rscripts.net")
-					info.HasKey = s.keySystem == true
-					if type(s.game) == "table" then
-						local gName = s.game.title or s.game.name
-						info.GameName = type(gName) == "string" and gName or nil
-						info.GameImageUrl = AbsUrl(s.game.imgurl or s.game.image, "https://rscripts.net")
-						info.PlaceId = tonumber(s.game.placeId)
-					end
-				end
-				if not info.Title or not info.ImageUrl then
-					local meta = PageMeta(text)
-					info.Title = info.Title or CleanTitle(meta.Title, "Rscripts")
-					info.ImageUrl = info.ImageUrl or AbsUrl(meta.Image, "https://rscripts.net")
-				end
-				local rawUrl = "https://rscripts.net/raw/" .. slug
-				info.GetSource = function()
-					return FetchRaw(rawUrl)
-				end
-				return info
-			end
-		end
-
-		-- Other script sites (HaxHell, Roblox Scripts...): read the page and find the loadstring inside it
-		if site and not string.find(path, "/raw", 1, true) then
-			info.Kind = "page"
-			local meta = PageMeta(text)
-			info.Title = CleanTitle(meta.Title, site)
-			info.ImageUrl = AbsUrl(meta.Image, "https://" .. host)
-			local hosted = meta.Html and ExtractHostedUrl(meta.Html) or nil
-			info.GetSource = function()
-				if not hosted then
-					local again = PageMeta(text)
-					hosted = again.Html and ExtractHostedUrl(again.Html) or nil
-				end
-				if not hosted then
-					return nil, "Could not find the loadstring in " .. site .. ". Paste the raw link or the loadstring instead."
-				end
-				return FetchRaw(hosted)
-			end
-			return info
-		end
-
-		-- Raw link (pastebin raw, githubusercontent, .lua files...): the title comes from the file name
-		local fileName = string.match(path, "([^/]+)$")
-		if fileName then
-			fileName = string.gsub(fileName, "%.%w+$", "")
-			fileName = string.gsub(fileName, "[-_]+", " ")
-			info.Title = fileName ~= "" and fileName or nil
-		end
-		info.GetSource = function()
-			return FetchRaw(text)
-		end
-		return info
-	end
-
-	-- Returns something an ImageLabel can show, or nil. Remote images are downloaded once and cached on disk.
-	-- Roblox only reads PNG and JPEG, so other formats (webp...) return nil.
-	function Kit.LoadImage(src: any): string?
-		if type(src) ~= "string" or src == "" then
-			return nil
-		end
-		if string.match(src, "^rbxassetid://") or string.match(src, "^rbxthumb://")
-			or string.match(src, "^rbxasset://") or string.match(src, "^rbxgameasset://") then
-			return src
-		end
-		if string.match(src, "^%d+$") then
-			return "rbxassetid://" .. src
-		end
-		if not string.match(src, "^https?://") then
-			return nil
-		end
-		local cached = imageCache[src]
+	-- Downloads one image, checks it really is PNG / JPEG and returns an asset the ImageLabel can show
+	local function TryImage(url: string, dbg: boolean): string?
+		local cached = cache[url]
 		if cached ~= nil then
 			return cached or nil
 		end
-
 		local e = GetEnvTable()
 		local getAsset = e.getcustomasset or e.getsynasset
 		local writeFn = e.writefile
 		if type(getAsset) ~= "function" or type(writeFn) ~= "function" then
-			imageCache[src] = false
+			if dbg then
+				print("[ElGatoUI][ScriptCard] this executor has no getcustomasset / writefile: downloaded images cannot be shown")
+			end
 			return nil
 		end
-		local ok, bytes = Http(src)
-		if not ok then
-			imageCache[src] = false
-			return nil
+
+		local tries = { url }
+		if string.find(string.lower(url), ".webp", 1, true) then
+			table.insert(tries, (string.gsub(url, "%.[wW][eE][bB][pP]", ".png")))
+			table.insert(tries, (string.gsub(url, "%.[wW][eE][bB][pP]", ".jpg")))
 		end
-		local ext: string? = nil
-		if string.sub(bytes, 1, 4) == "\137PNG" then
-			ext = "png"
-		elseif string.sub(bytes, 1, 3) == "\255\216\255" then
-			ext = "jpg"
+		for _, u in ipairs(tries) do
+			local bytes = Req(u, "image/png,image/jpeg,image/*;q=0.5")
+			if not bytes then
+				if dbg then
+					print("[ElGatoUI][ScriptCard] image failed to download:", u)
+				end
+			else
+				local ext: string? = nil
+				if string.sub(bytes, 1, 4) == "\137PNG" then
+					ext = "png"
+				elseif string.sub(bytes, 1, 3) == "\255\216\255" then
+					ext = "jpg"
+				end
+				if not ext then
+					if dbg then
+						local isWebp = string.sub(bytes, 1, 4) == "RIFF" and string.sub(bytes, 9, 12) == "WEBP"
+						print("[ElGatoUI][ScriptCard] not PNG/JPEG" .. (isWebp and " (webp, Roblox cannot show it)" or "") .. ":", u)
+					end
+				else
+					local dir = LV.LibraryFolderName .. "/Cache"
+					EnsureFolder(dir)
+					local path = dir .. "/card_" .. Hash(u) .. "." .. ext
+					pcall(writeFn, path, bytes)
+					local okAsset, asset = pcall(getAsset, path)
+					if okAsset and type(asset) == "string" and asset ~= "" then
+						if dbg then
+							print("[ElGatoUI][ScriptCard] image found:", u)
+						end
+						cache[url] = asset
+						return asset
+					end
+				end
+			end
 		end
-		if not ext then
-			imageCache[src] = false
-			return nil
-		end
-		local dir = LV.LibraryFolderName .. "/Cache"
-		EnsureFolder(dir)
-		local path = dir .. "/card_" .. Hash(src) .. "." .. ext
-		pcall(writeFn, path, bytes)
-		local okAsset, asset = pcall(getAsset, path)
-		if okAsset and type(asset) == "string" and asset ~= "" then
-			imageCache[src] = asset
-			return asset
-		end
-		imageCache[src] = false
+		cache[url] = false
 		return nil
 	end
 
 	-- Game icon from a place id (place -> universe -> rbxthumb)
-	function Kit.GameIcon(placeId: any): string?
+	local function GameIcon(placeId: any): string?
 		local id = tonumber(placeId)
 		if not id then
 			return nil
 		end
 		local key = "place:" .. id
-		local cached = imageCache[key]
+		local cached = cache[key]
 		if cached ~= nil then
 			return cached or nil
 		end
-		local ok, body = Http("https://apis.roblox.com/universes/v1/places/" .. id .. "/universe")
-		local data = ok and Json(body) or nil
+		local body = Req("https://apis.roblox.com/universes/v1/places/" .. id .. "/universe", "application/json")
+		local data = body and Json(body) or nil
 		local universeId = type(data) == "table" and tonumber(data.universeId) or nil
 		if universeId then
-			local asset = "rbxthumb://type=GameIcon&id=" .. universeId .. "&w=256&h=256"
-			imageCache[key] = asset
+			local asset = "rbxthumb://type=GameIcon&id=" .. universeId .. "&w=420&h=420"
+			cache[key] = asset
 			return asset
 		end
-		imageCache[key] = false
+		cache[key] = false
 		return nil
 	end
 
-	-- Compiles and runs the script without blocking the UI. Returns (started, errorMessage).
-	function Kit.Execute(source: string): (boolean, string?)
-		local e = GetEnvTable()
-		local compile = e.loadstring or loadstring
-		if type(compile) ~= "function" then
-			return false, "loadstring is not available in this environment"
-		end
-		local fn, compileErr = compile(source)
-		if type(fn) ~= "function" then
-			return false, tostring(compileErr)
-		end
-		task.spawn(function()
-			local ok, runErr = pcall(fn)
-			if not ok then
-				warn("[ElGatoUI] Script error: " .. tostring(runErr))
+	-- Returns an asset for the thumbnail of the script page, or nil. Run it in its own thread (it uses the network).
+	function Kit.Find(link: string, dbg: boolean?): string?
+		local debugOn = dbg == true
+		local function Log(...)
+			if debugOn then
+				print("[ElGatoUI][ScriptCard]", ...)
 			end
-		end)
-		return true, nil
+		end
+
+		link = Trim(link)
+		local base = string.match(link, "^(https?://[^/%?#]+)")
+		if not base then
+			Log("not a link:", link)
+			return nil
+		end
+		local host = string.lower((string.gsub(string.match(base, "^https?://(.+)$") or "", "^www%.", "")))
+		local path = string.match(link, "^https?://[^/%?#]+([^%?#]*)") or ""
+		local candidates: { string } = {}
+		local placeId: number? = nil
+		Log("looking for the image of", link)
+
+		-- 1) site APIs
+		if host == "scriptblox.com" then
+			local slug = string.match(path, "^/script/([^/]+)")
+			local body = slug and Req("https://scriptblox.com/api/script/" .. slug, "application/json") or nil
+			local data = body and Json(body) or nil
+			local s = type(data) == "table" and data.script or nil
+			if type(s) == "table" then
+				table.insert(candidates, Absolute(s.image, "https://scriptblox.com") or "")
+				if type(s.game) == "table" then
+					table.insert(candidates, Absolute(s.game.imageUrl, "https://scriptblox.com") or "")
+					placeId = tonumber(s.game.gameId)
+				end
+				Log("ScriptBlox API answered")
+			else
+				Log("ScriptBlox API did not answer")
+			end
+		elseif host == "rscripts.net" then
+			local slug = string.match(path, "^/script/([^/]+)")
+			local body = slug and Req("https://rscripts.net/api/v2/script?id=" .. slug, "application/json") or nil
+			local data = body and Json(body) or nil
+			local s = type(data) == "table" and data.script or nil
+			if type(s) == "table" and s.title == nil then
+				s = s[1]
+			end
+			if type(s) == "table" then
+				table.insert(candidates, Absolute(s.image, "https://rscripts.net") or "")
+				if type(s.game) == "table" then
+					table.insert(candidates, Absolute(s.game.imgurl or s.game.image, "https://rscripts.net") or "")
+					placeId = tonumber(s.game.placeId)
+				end
+				Log("Rscripts API answered")
+			else
+				Log("Rscripts API did not answer")
+			end
+		end
+
+		-- 2) the page itself
+		local html = Req(link, "text/html,application/xhtml+xml")
+		if html then
+			Log("page downloaded (" .. #html .. " bytes)")
+			for _, u in ipairs(PageImages(html, base)) do
+				table.insert(candidates, u)
+			end
+			placeId = placeId or tonumber(string.match(html, "roblox%.com/games/(%d+)"))
+		else
+			Log("the page could not be downloaded (blocked or offline)")
+		end
+
+		for _, u in ipairs(candidates) do
+			if u ~= "" then
+				local asset = TryImage(u, debugOn)
+				if asset then
+					return asset
+				end
+			end
+		end
+
+		-- 3) the game icon
+		if placeId then
+			Log("falling back to the game icon, place id", placeId)
+			return GameIcon(placeId)
+		end
+		Log("no image found")
+		return nil
 	end
 
 	return Kit
@@ -12601,30 +12508,45 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		return Button
 	end
 
-	-- SCRIPT CARD: thumbnail, title, game and an Execute button, like the cards of the script sites.
+	-- SCRIPT CARD: a card with an optional thumbnail, a title, an optional description and an Execute button
+	-- that runs a loadstring.
 	-- Tab:CreateScriptCard({
-	--     Script = "https://scriptblox.com/script/...", -- ScriptBlox / Rscripts / HaxHell / Roblox Scripts link, a raw link or a loadstring
-	--     Name = "Title",            -- optional: replaces the title read from the site
-	--     Game = "Game name",        -- optional: replaces the game name read from the site
+	--     Name = "Fisch No Key",
+	--     Link = "https://rscripts.net/script/...",              -- optional: page of ScriptBlox / Rscripts / HaxHell / Roblox Scripts.
+	--                                                            -- Only used to find the thumbnail, it is never executed.
+	--     Script = [[loadstring(game:HttpGet("https://..."))()]], -- the loadstring (or any Lua code) that Execute runs
+	--     Description = "Optional text under the title",
 	--     Callback = function(success, err) end,
+	--     Debug = false,                                         -- true prints every step of the thumbnail search to the console
 	-- })
-	-- The thumbnail, game icon, views and platform badge are read from the site by themselves.
+	-- If Script is a page link and Link is empty, that link is used for the thumbnail (there is then nothing to execute).
+	-- Script can also be written as ScriptLinkOrLoadstring, Loadstring or Source.
 	-- Also available as CreateScriptExecuter / CreateScriptExecutor.
-	-- Returns the card and a controller { Execute(), SetScript(link or loadstring), Destroy() }.
+	-- Returns the card and a controller { Execute(), SetScript(loadstring), Destroy() }.
 	function targetObj:CreateScriptCard(CardConfig: any)
 		CardConfig = typeof(CardConfig) == "table" and CardConfig or {}
-		local Kit = LV.ScriptCardKit
 		local scriptInput = tostring(
-			CardConfig.Script or CardConfig.ScriptLinkOrLoadstring or CardConfig.Link
-				or CardConfig.Loadstring or CardConfig.Source or ""
+			CardConfig.Script or CardConfig.ScriptLinkOrLoadstring or CardConfig.Loadstring or CardConfig.Source or ""
 		)
-		local nameOverride: string? = CardConfig.Name ~= nil and tostring(CardConfig.Name) or nil
-		local buttonText = "Execute"
+		local titleText = tostring(CardConfig.Name or "Script")
+		local descText = CardConfig.Description ~= nil and tostring(CardConfig.Description)
+			or (CardConfig.Game ~= nil and tostring(CardConfig.Game) or "")
 		local Callback = type(CardConfig.Callback) == "function" and CardConfig.Callback or function(_success: boolean, _err: string?) end
+		local debugOn = CardConfig.Debug == true
+
+		-- the page used to find the thumbnail
+		local linkInput = (string.gsub(tostring(CardConfig.Link or CardConfig.PageLink or ""), "^%s*(.-)%s*$", "%1"))
+		if linkInput == "" then
+			local asScript = (string.gsub(scriptInput, "^%s*(.-)%s*$", "%1"))
+			if string.match(asScript, "^https?://") and not string.find(asScript, "%s") then
+				linkInput = asScript
+			end
+		end
+		local hasThumb = linkInput ~= ""
 
 		local Card = Instance.new("Frame")
 		Card.Name = "ScriptCard"
-		Card.Size = UDim2.new(1, 0, 0, 214)
+		Card.Size = UDim2.new(1, 0, 0, 100)
 		Card.BackgroundColor3 = ThemeState.CardBg
 		Card.BackgroundTransparency = LV.cardTransp
 		Card.BorderSizePixel = 0
@@ -12635,15 +12557,15 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		cardCorner.CornerRadius = UDim.new(0, math.min(ButtonCornerRadius, 14))
 		cardCorner.Parent = Card
 
-		-- Thumbnail
+		-- Thumbnail (only when there is a link)
 		local Thumb = Instance.new("Frame")
 		Thumb.Name = "Thumbnail"
-		Thumb.Position = UDim2.new(0, 8, 0, 8)
-		Thumb.Size = UDim2.new(1, -16, 0, 120)
+		Thumb.Size = UDim2.new(1, -16, 0, 128)
 		Thumb.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.07)
 		Thumb.BorderSizePixel = 0
 		Thumb.ClipsDescendants = true
 		Thumb.ZIndex = 9
+		Thumb.Visible = hasThumb
 		Thumb.Parent = Card
 
 		local thumbCorner = Instance.new("UICorner")
@@ -12659,7 +12581,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		ThumbPlaceholder.ImageTransparency = 0.45
 		ThumbPlaceholder.ZIndex = 10
 		ThumbPlaceholder.Parent = Thumb
-		ApplyIconToImageLabel(ThumbPlaceholder, "play", "lucide")
+		ApplyIconToImageLabel(ThumbPlaceholder, "image", "lucide")
 
 		local ThumbImg = Instance.new("ImageLabel")
 		ThumbImg.Size = UDim2.new(1, 0, 1, 0)
@@ -12669,124 +12591,65 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		ThumbImg.ZIndex = 10
 		ThumbImg.Parent = Thumb
 
-		-- Small dark badges over the thumbnail (views on the left, platform on the right)
-		local function MakePill(anchorRight: boolean, iconName: string?): (Frame, TextLabel)
-			local pill = Instance.new("Frame")
-			pill.AutomaticSize = Enum.AutomaticSize.X
-			pill.Size = UDim2.new(0, 0, 0, 20)
-			pill.AnchorPoint = Vector2.new(anchorRight and 1 or 0, 0)
-			pill.Position = UDim2.new(anchorRight and 1 or 0, anchorRight and -6 or 6, 0, 6)
-			pill.BackgroundColor3 = Color3.new(0, 0, 0)
-			pill.BackgroundTransparency = 0.42
-			pill.BorderSizePixel = 0
-			pill.Visible = false
-			pill.ZIndex = 11
-			pill.Parent = Thumb
+		-- Icon, title and description
+		local InfoRow = Instance.new("Frame")
+		InfoRow.Size = UDim2.new(1, -16, 0, 34)
+		InfoRow.BackgroundTransparency = 1
+		InfoRow.ZIndex = 9
+		InfoRow.Parent = Card
 
-			local pillCorner = Instance.new("UICorner")
-			pillCorner.CornerRadius = UDim.new(1, 0)
-			pillCorner.Parent = pill
+		local IconHolder = Instance.new("Frame")
+		IconHolder.Position = UDim2.new(0, 0, 0, 2)
+		IconHolder.Size = UDim2.new(0, 30, 0, 30)
+		IconHolder.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.07)
+		IconHolder.BorderSizePixel = 0
+		IconHolder.ZIndex = 9
+		IconHolder.Parent = InfoRow
 
-			local pillPad = Instance.new("UIPadding")
-			pillPad.PaddingLeft = UDim.new(0, 7)
-			pillPad.PaddingRight = UDim.new(0, 8)
-			pillPad.Parent = pill
+		local iconHolderCorner = Instance.new("UICorner")
+		iconHolderCorner.CornerRadius = UDim.new(0, 8)
+		iconHolderCorner.Parent = IconHolder
 
-			local pillList = Instance.new("UIListLayout")
-			pillList.FillDirection = Enum.FillDirection.Horizontal
-			pillList.VerticalAlignment = Enum.VerticalAlignment.Center
-			pillList.Padding = UDim.new(0, 4)
-			pillList.SortOrder = Enum.SortOrder.LayoutOrder
-			pillList.Parent = pill
-
-			if iconName then
-				local pillIcon = Instance.new("ImageLabel")
-				pillIcon.Size = UDim2.new(0, 12, 0, 12)
-				pillIcon.BackgroundTransparency = 1
-				pillIcon.ImageColor3 = Color3.new(1, 1, 1)
-				pillIcon.LayoutOrder = 1
-				pillIcon.ZIndex = 12
-				pillIcon.Parent = pill
-				ApplyIconToImageLabel(pillIcon, iconName, "lucide")
-			end
-
-			local pillLbl = Instance.new("TextLabel")
-			pillLbl.AutomaticSize = Enum.AutomaticSize.X
-			pillLbl.Size = UDim2.new(0, 0, 1, 0)
-			pillLbl.BackgroundTransparency = 1
-			pillLbl.TextColor3 = Color3.new(1, 1, 1)
-			pillLbl.Font = Enum.Font.GothamBold
-			pillLbl.TextSize = 11
-			pillLbl.LayoutOrder = 2
-			pillLbl.ZIndex = 12
-			pillLbl.Parent = pill
-			return pill, pillLbl
-		end
-		local ViewsPill, ViewsLbl = MakePill(false, "eye")
-		local PlatformPill, PlatformLbl = MakePill(true, nil)
-
-		-- Info row: game icon, title and game name
-		local GameIconHolder = Instance.new("Frame")
-		GameIconHolder.Position = UDim2.new(0, 12, 0, 136)
-		GameIconHolder.Size = UDim2.new(0, 26, 0, 26)
-		GameIconHolder.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.07)
-		GameIconHolder.BorderSizePixel = 0
-		GameIconHolder.ClipsDescendants = true
-		GameIconHolder.ZIndex = 9
-		GameIconHolder.Parent = Card
-
-		local gameIconCorner = Instance.new("UICorner")
-		gameIconCorner.CornerRadius = UDim.new(0, 7)
-		gameIconCorner.Parent = GameIconHolder
-
-		local GameIconPlaceholder = Instance.new("ImageLabel")
-		GameIconPlaceholder.AnchorPoint = Vector2.new(0.5, 0.5)
-		GameIconPlaceholder.Position = UDim2.new(0.5, 0, 0.5, 0)
-		GameIconPlaceholder.Size = UDim2.new(0, 14, 0, 14)
-		GameIconPlaceholder.BackgroundTransparency = 1
-		GameIconPlaceholder.ImageColor3 = ThemeState.MutedText
-		GameIconPlaceholder.ZIndex = 10
-		GameIconPlaceholder.Parent = GameIconHolder
-		ApplyIconToImageLabel(GameIconPlaceholder, "gamepad-2", "lucide")
-
-		local GameIconImg = Instance.new("ImageLabel")
-		GameIconImg.Size = UDim2.new(1, 0, 1, 0)
-		GameIconImg.BackgroundTransparency = 1
-		GameIconImg.ScaleType = Enum.ScaleType.Crop
-		GameIconImg.ImageTransparency = 1
-		GameIconImg.ZIndex = 10
-		GameIconImg.Parent = GameIconHolder
+		local CardIcon = Instance.new("ImageLabel")
+		CardIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+		CardIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+		CardIcon.Size = UDim2.new(0, 16, 0, 16)
+		CardIcon.BackgroundTransparency = 1
+		CardIcon.ImageColor3 = ThemeState.IconColor
+		CardIcon.ZIndex = 10
+		CardIcon.Parent = IconHolder
+		ApplyIconToImageLabel(CardIcon, "terminal", "lucide")
 
 		local TitleLbl = Instance.new("TextLabel")
-		TitleLbl.Position = UDim2.new(0, 46, 0, 134)
-		TitleLbl.Size = UDim2.new(1, -58, 0, 16)
+		TitleLbl.Position = UDim2.new(0, 42, 0, descText ~= "" and 1 or 9)
+		TitleLbl.Size = UDim2.new(1, -42, 0, 16)
 		TitleLbl.BackgroundTransparency = 1
-		TitleLbl.Text = nameOverride or "Loading..."
+		TitleLbl.Text = titleText
 		TitleLbl.TextColor3 = ThemeState.TextColor
 		TitleLbl.Font = Enum.Font.GothamBold
 		TitleLbl.TextSize = 12
 		TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
 		TitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
 		TitleLbl.ZIndex = 9
-		TitleLbl.Parent = Card
+		TitleLbl.Parent = InfoRow
 
-		local SubLbl = Instance.new("TextLabel")
-		SubLbl.Position = UDim2.new(0, 46, 0, 150)
-		SubLbl.Size = UDim2.new(1, -58, 0, 14)
-		SubLbl.BackgroundTransparency = 1
-		SubLbl.Text = ""
-		SubLbl.TextColor3 = ThemeState.MutedText
-		SubLbl.Font = Enum.Font.Gotham
-		SubLbl.TextSize = 10
-		SubLbl.TextXAlignment = Enum.TextXAlignment.Left
-		SubLbl.TextTruncate = Enum.TextTruncate.AtEnd
-		SubLbl.ZIndex = 9
-		SubLbl.Parent = Card
+		local DescLbl = Instance.new("TextLabel")
+		DescLbl.Position = UDim2.new(0, 42, 0, 18)
+		DescLbl.Size = UDim2.new(1, -42, 0, 14)
+		DescLbl.BackgroundTransparency = 1
+		DescLbl.Text = descText
+		DescLbl.Visible = descText ~= ""
+		DescLbl.TextColor3 = ThemeState.MutedText
+		DescLbl.Font = Enum.Font.Gotham
+		DescLbl.TextSize = 10
+		DescLbl.TextXAlignment = Enum.TextXAlignment.Left
+		DescLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		DescLbl.ZIndex = 9
+		DescLbl.Parent = InfoRow
 
-		-- Execute button
+		-- Execute button: play icon + text
 		local ExecBtn = Instance.new("TextButton")
 		ExecBtn.Name = "Execute"
-		ExecBtn.Position = UDim2.new(0, 8, 1, -44)
 		ExecBtn.Size = UDim2.new(1, -16, 0, 36)
 		ExecBtn.Text = ""
 		ExecBtn.AutoButtonColor = false
@@ -12808,11 +12671,27 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		ExecLbl.Position = UDim2.new(0, 11, 0, 0)
 		ExecLbl.Size = UDim2.new(1, 0, 1, 0)
 		ExecLbl.BackgroundTransparency = 1
-		ExecLbl.Text = buttonText
+		ExecLbl.Text = "Execute"
 		ExecLbl.Font = Enum.Font.GothamBold
 		ExecLbl.TextSize = 13
 		ExecLbl.ZIndex = 10
 		ExecLbl.Parent = ExecBtn
+
+		-- Stacks the parts from top to bottom; the thumbnail space disappears when there is no thumbnail
+		local function Relayout()
+			local y = 8
+			Thumb.Visible = hasThumb
+			if hasThumb then
+				Thumb.Position = UDim2.new(0, 8, 0, y)
+				y += 128 + 8
+			end
+			InfoRow.Position = UDim2.new(0, 8, 0, y)
+			y += 34 + 8
+			ExecBtn.Position = UDim2.new(0, 8, 0, y)
+			y += 36 + 8
+			Card.Size = UDim2.new(1, 0, 0, y)
+		end
+		Relayout()
 
 		-- icon + text are centered together as one group
 		local function LayoutExecContent()
@@ -12846,7 +12725,7 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		end
 		local function SetState(newState: string, text: string?)
 			state = newState
-			ExecLbl.Text = text or buttonText
+			ExecLbl.Text = text or "Execute"
 			local iconName = "play"
 			if newState == "loading" then
 				iconName = "loader-circle"
@@ -12877,138 +12756,73 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 		LV.BindTheme(function()
 			Card.BackgroundColor3 = ThemeState.CardBg
 			Thumb.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.07)
-			GameIconHolder.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.07)
+			IconHolder.BackgroundColor3 = BrightenColor(ThemeState.CardBg, 0.07)
 			ThumbPlaceholder.ImageColor3 = ThemeState.MutedText
-			GameIconPlaceholder.ImageColor3 = ThemeState.MutedText
+			CardIcon.ImageColor3 = ThemeState.IconColor
 			TitleLbl.TextColor3 = ThemeState.TextColor
-			SubLbl.TextColor3 = ThemeState.MutedText
+			DescLbl.TextColor3 = ThemeState.MutedText
 			PaintButton(false)
 		end)
 
-		-- What the card knows about the script (filled in the background so building the tab is never blocked)
-		local resolved: { [string]: any }? = nil
-		local resolving = true
-		local busy = false
-		local loadToken = 0
-
-		local searchEntry: { [string]: any } = {
-			Name = nameOverride or "Script",
-			Kind = "Button",
-			Activate = function() end,
-		}
-
-		local function ShowImage(img: ImageLabel, placeholder: ImageLabel, asset: string)
-			img.Image = asset
-			placeholder.Visible = false
-			TweenService:Create(img, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				ImageTransparency = 0,
-			}):Play()
-		end
-
-		local function Load(input: string)
-			loadToken += 1
-			local myToken = loadToken
-			resolving = true
-			resolved = nil
-			TitleLbl.Text = nameOverride or "Loading..."
-			SubLbl.Text = ""
-			ViewsPill.Visible = false
-			PlatformPill.Visible = false
-			ThumbImg.ImageTransparency = 1
-			GameIconImg.ImageTransparency = 1
-			ThumbPlaceholder.Visible = true
-			GameIconPlaceholder.Visible = true
-
+		-- Finds the thumbnail in the background so building the tab is never blocked
+		if hasThumb then
 			task.spawn(function()
-				local okResolve, info = pcall(Kit.Resolve, input)
-				if not okResolve or type(info) ~= "table" then
-					info = { Kind = "code", Site = "", Error = tostring(info) }
-				end
-				if myToken ~= loadToken or not Card.Parent then
+				local okFind, asset = pcall(LV.ScriptCardImage.Find, linkInput, debugOn)
+				if not Card.Parent then
 					return
 				end
-				resolved = info
-				resolving = false
-
-				local title = nameOverride or info.Title or "Script"
-				TitleLbl.Text = title
-				searchEntry.Name = title
-
-				local gameName = CardConfig.Game ~= nil and tostring(CardConfig.Game) or info.GameName
-				local sub = gameName or ""
-				if info.HasKey then
-					sub = (sub ~= "" and (sub .. "  ·  ") or "") .. "Key required"
+				if okFind and asset then
+					ThumbImg.Image = asset
+					ThumbPlaceholder.Visible = false
+					TweenService:Create(ThumbImg, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						ImageTransparency = 0,
+					}):Play()
+				else
+					-- nothing found: the card keeps its compact form
+					if not okFind then
+						warn("[ElGatoUI] Script card thumbnail: " .. tostring(asset))
+					end
+					hasThumb = false
+					Relayout()
 				end
-				SubLbl.Text = sub
-
-				local viewsText = Kit.FormatViews(info.Views)
-				if viewsText then
-					ViewsLbl.Text = viewsText
-					ViewsPill.Visible = true
-				end
-				local platform = info.Site
-				if platform and platform ~= "" then
-					PlatformLbl.Text = platform
-					PlatformPill.Visible = true
-				end
-
-				-- thumbnails download in their own thread: the text above is already on screen
-				task.spawn(function()
-					local thumbAsset = Kit.LoadImage(info.ImageUrl)
-					local iconAsset = Kit.LoadImage(info.GameImageUrl)
-					if not iconAsset and info.PlaceId then
-						iconAsset = Kit.GameIcon(info.PlaceId)
-					end
-					-- the game icon stands in for a thumbnail that is missing or in a format Roblox cannot show
-					if not thumbAsset then
-						thumbAsset = iconAsset
-					end
-					if myToken ~= loadToken or not Card.Parent then
-						return
-					end
-					if thumbAsset then
-						ShowImage(ThumbImg, ThumbPlaceholder, thumbAsset)
-					end
-					if iconAsset then
-						ShowImage(GameIconImg, GameIconPlaceholder, iconAsset)
-					end
-				end)
 			end)
 		end
 
+		-- Compiles the loadstring and runs it in its own thread, so a script that yields never freezes the UI
+		local busy = false
 		local function Run()
 			if busy then
 				return
 			end
 			busy = true
 			task.spawn(function()
-				SetState("loading", "Loading...")
-				local waited = 0
-				while resolving and waited < 25 do
-					task.wait(0.1)
-					waited += 0.1
-				end
-
-				local info = resolved
-				local source: string? = nil
-				local errMsg: string? = nil
-				if info and type(info.GetSource) == "function" then
-					local okGet, s, e = pcall(info.GetSource)
-					if okGet then
-						source, errMsg = s, e
-					else
-						errMsg = tostring(s)
-					end
-				else
-					errMsg = info and info.Error or "Could not read the script"
-				end
-
+				SetState("loading", "Executing...")
 				local success = false
-				if type(source) == "string" and source ~= "" then
-					SetState("loading", "Executing...")
-					success, errMsg = Kit.Execute(source)
+				local errMsg: string? = nil
+				local code = (string.gsub(scriptInput, "^%s*(.-)%s*$", "%1"))
+
+				if code == "" then
+					errMsg = "The script is empty"
+				elseif string.match(code, "^https?://") and not string.find(code, "%s") then
+					errMsg = 'Links are not supported: use a loadstring, for example loadstring(game:HttpGet("..."))()'
 				else
-					errMsg = errMsg or "The script is empty"
+					local compile = GetEnvTable().loadstring or loadstring
+					if type(compile) ~= "function" then
+						errMsg = "loadstring is not available in this environment"
+					else
+						local fn, compileErr = compile(code)
+						if type(fn) == "function" then
+							success = true
+							task.spawn(function()
+								local okRun, runErr = pcall(fn)
+								if not okRun then
+									warn("[ElGatoUI] Script error: " .. tostring(runErr))
+								end
+							end)
+						else
+							errMsg = tostring(compileErr)
+						end
+					end
 				end
 
 				if success then
@@ -13031,19 +12845,19 @@ function LV.AttachElementsAPI(targetObj: { [string]: any }, containerFrame: GuiO
 			Run()
 		end)
 
-		searchEntry.Activate = function()
-			selectTabFn()
-			Run()
-		end
-		SearchableElements[#SearchableElements + 1] = searchEntry
-
-		Load(scriptInput)
+		SearchableElements[#SearchableElements + 1] = {
+			Name = titleText,
+			Kind = "Button",
+			Activate = function()
+				selectTabFn()
+				Run()
+			end,
+		}
 
 		local controller = {
 			Execute = Run,
 			SetScript = function(newInput: any)
 				scriptInput = tostring(newInput or "")
-				Load(scriptInput)
 			end,
 			Destroy = function()
 				Card:Destroy()
