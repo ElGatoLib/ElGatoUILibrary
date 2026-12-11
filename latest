@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.17
+-- ELGATO UI LIBRARY - V5.18
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -3618,6 +3618,14 @@ end
 -- Config.BlurIntensity changes it.
 LV.BlurIntensity = math.clamp(tonumber(Config.BlurIntensity) or 0.7, 0, 1)
 
+-- DepthOfField only blurs what is closer than (FocusDistance - InFocusRadius) studs to the camera. The glass parts sit a
+-- fraction of a stud in front of the camera, so that limit is set just above them: the glass is blurred and the game
+-- world (everything farther than BlurNearLimit studs) stays sharp. FarIntensity is 0, so nothing far away is blurred either.
+-- (With the old values, FocusDistance 0.05 and InFocusRadius 0.1, that limit was negative and the ground near the
+-- camera came out blurred.)
+LV.BlurNearLimit = 1.6
+LV.BlurInFocusRadius = 50
+
 if true then
 	pcall(function()
 		local glassFolder = Instance.new("Folder")
@@ -3644,8 +3652,8 @@ if true then
 		local dof = Instance.new("DepthOfFieldEffect")
 		dof.Name = "ElGatoUIBlurDoF"
 		dof.FarIntensity = 0
-		dof.FocusDistance = 0.05
-		dof.InFocusRadius = 0.1
+		dof.FocusDistance = LV.BlurInFocusRadius + LV.BlurNearLimit
+		dof.InFocusRadius = LV.BlurInFocusRadius
 		dof.NearIntensity = 1
 		dof.Enabled = false
 		dof.Parent = Lighting
@@ -10555,8 +10563,8 @@ do
 				local effect = Instance.new("DepthOfFieldEffect")
 				effect.Name = "ElGatoUINotifBlurDoF"
 				effect.FarIntensity = 0
-				effect.FocusDistance = 0.05
-				effect.InFocusRadius = 0.1
+				effect.FocusDistance = LV.BlurInFocusRadius + LV.BlurNearLimit
+				effect.InFocusRadius = LV.BlurInFocusRadius
 				effect.NearIntensity = 1
 				effect.Enabled = false
 				effect.Parent = Lighting
