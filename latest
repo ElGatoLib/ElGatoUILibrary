@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.16
+-- ELGATO UI LIBRARY - V5.17
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -3614,6 +3614,10 @@ end
 -- BLUR UI: frosted glass behind the MainFrame
 -- (glass parts attached to the camera + DepthOfField; only blurs the window area)
 -- ==========================================
+-- Strength of the blur of the window and of the notifications: 1 = the strongest the effect can do, 0 = none.
+-- Config.BlurIntensity changes it.
+LV.BlurIntensity = math.clamp(tonumber(Config.BlurIntensity) or 0.7, 0, 1)
+
 if true then
 	pcall(function()
 		local glassFolder = Instance.new("Folder")
@@ -3739,7 +3743,7 @@ if true then
 			PlaceRect(cam, glassParts[3], planeOrigin, look, x1 - c, y0 + c, x1, y1 - c)
 
 			SetGlassTransparency(0.98)
-			dof.NearIntensity = visAmount * visAmount * visAmount -- fades faster than the window, so no dark box lingers
+			dof.NearIntensity = visAmount * visAmount * visAmount * LV.BlurIntensity -- fades faster than the window, so no dark box lingers
 			if not dof.Enabled then
 				dof.Enabled = true
 			end
@@ -10531,7 +10535,7 @@ do
 				end
 			end
 
-			effect.NearIntensity = strongest
+			effect.NearIntensity = strongest * LV.BlurIntensity
 			local wantEnabled = strongest > 0.02
 			if effect.Enabled ~= wantEnabled then
 				effect.Enabled = wantEnabled
