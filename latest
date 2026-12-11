@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.15
+-- ELGATO UI LIBRARY - V5.16
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -72,8 +72,8 @@ Create = "Crear",
 SavedConfigs = "Configs guardadas",
 NoConfigsSaved = "No configs saved...",
 AutoSaveConfig = "Auto save config",
-AutoSaveConfigDesc = "Writes every change into the config you last loaded, saved or created",
-AutoSaveNeedsConfig = "Load, save or create a config first: auto save writes into it",
+AutoSaveConfigDesc = "Writes every change into the selected config, once you have loaded it with Load selected config",
+AutoSaveNeedsConfig = "Select a config and press Load selected config first: auto save writes into it",
 SetAutoload = "Set autoload",
 SetAutoloadDesc = "The selected config loads by itself every time the script runs",
 AutoloadSet = "Autoload set",
@@ -274,8 +274,8 @@ Create = "Create",
 SavedConfigs = "Saved configs",
 NoConfigsSaved = "No configs saved...",
 AutoSaveConfig = "Auto save config",
-AutoSaveConfigDesc = "Writes every change into the config you last loaded, saved or created",
-AutoSaveNeedsConfig = "Load, save or create a config first: auto save writes into it",
+AutoSaveConfigDesc = "Writes every change into the selected config, once you have loaded it with Load selected config",
+AutoSaveNeedsConfig = "Select a config and press Load selected config first: auto save writes into it",
 SetAutoload = "Set autoload",
 SetAutoloadDesc = "The selected config loads by itself every time the script runs",
 AutoloadSet = "Autoload set",
@@ -11383,8 +11383,9 @@ end
 
 -- ==========================================
 -- CONFIG AUTO SAVE + AUTOLOAD (Configs sub-tab)
--- Auto save: while it is on, every change of a saveable value is written into the active config (the last one that
--- was loaded, saved or created) once the values stay the same for half a second.
+-- Auto save: while it is on, every change of a saveable value is written into the selected config once the values stay
+-- the same for half a second. It only works for the config that was loaded with "Load selected config" (or by the
+-- autoload) and that is still the selected one: select another config and it pauses until the loaded one is selected again.
 -- Autoload: the config set with "Set autoload" is applied once every time the script runs, after the script finished
 -- building its UI. Both settings are stored per config folder in <Library>/config_settings.json (outside the configs folder).
 -- ==========================================
@@ -11461,6 +11462,16 @@ function LV.BuildConfigAuto(cfgSub: any, getSelected: () -> string?, refreshDrop
 		return tostring(v)
 	end
 
+	-- The config auto save writes into: the one that was loaded and is still the selected one
+	local function ActiveTarget(): string?
+		local active = auto.ActiveName
+		local selected = getSelected()
+		if active and selected and LV.SanitizeFileName(selected, LV.DefaultConfigName) == active then
+			return active
+		end
+		return nil
+	end
+
 	local function StartAutoSave()
 		saveToken += 1
 		local myToken = saveToken
@@ -11470,8 +11481,12 @@ function LV.BuildConfigAuto(cfgSub: any, getSelected: () -> string?, refreshDrop
 			local pendingSnap: string? = nil
 			while auto.AutoSave and myToken == saveToken and LV.MainFrame.Parent do
 				task.wait(0.5)
-				local name = auto.ActiveName
-				if name then
+				local name = ActiveTarget()
+				if not name then
+					-- paused: another config is selected, or none has been loaded yet. Nothing is written, and the
+					-- starting point is taken again when the loaded config is selected once more
+					baselineName, lastSnap, pendingSnap = nil, nil, nil
+				else
 					local okPayload, payload = pcall(LV.BuildConfigPayload)
 					if okPayload and type(payload) == "table" then
 						local snap = Canon(payload)
@@ -11512,7 +11527,7 @@ function LV.BuildConfigAuto(cfgSub: any, getSelected: () -> string?, refreshDrop
 			s.AutoSave = auto.AutoSave
 			LV.WriteConfigSettings(s)
 			if auto.AutoSave then
-				if not auto.ActiveName then
+				if not ActiveTarget() then
 					WindowFunctions:Notify({
 						Title = Tr("AutoSaveConfig"),
 						Content = Tr("AutoSaveNeedsConfig"),
@@ -15041,7 +15056,6 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				if ok then
 					newCfgBox.SetValue("")
 					RefreshConfigDropdown(cleanNew)
-					LV.ConfigAuto.ActiveName = cleanNew
 					WindowFunctions:Notify({
 						Title = Tr("ConfigCreated"),
 						Content = Tr("SavedIn", filePath),
@@ -15076,7 +15090,6 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						local ok, err = SaveJsonFile(entryFolder, filePath, LV.BuildConfigPayload())
 						if ok then
 							RefreshConfigDropdown(cleanSel)
-							LV.ConfigAuto.ActiveName = cleanSel
 							WindowFunctions:Notify({
 								Title = Tr("ConfigSaved"),
 								Content = Tr("SavedIn", filePath),
