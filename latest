@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.14
+-- ELGATO UI LIBRARY - V5.15
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -71,6 +71,20 @@ ConfigNamePlaceholder = "Nombre de config...",
 Create = "Crear",
 SavedConfigs = "Configs guardadas",
 NoConfigsSaved = "No configs saved...",
+AutoSaveConfig = "Auto save config",
+AutoSaveConfigDesc = "Writes every change into the config you last loaded, saved or created",
+AutoSaveNeedsConfig = "Load, save or create a config first: auto save writes into it",
+SetAutoload = "Set autoload",
+SetAutoloadDesc = "The selected config loads by itself every time the script runs",
+AutoloadSet = "Autoload set",
+AutoloadSetContent = "\"%s\" will load every time the script runs",
+ResetAutoload = "Reset autoload",
+ResetAutoloadDesc = "The script stops loading a config by itself",
+AutoloadNone = "No autoload is set",
+AutoloadReset = "Autoload reset",
+AutoloadResetContent = "No config will load by itself anymore",
+AutoloadLoaded = "Autoload",
+AutoloadLoadedContent = "Config \"%s\" loaded",
 SaveSelectedConfig = "Guardar config seleccionada",
 LoadSelectedConfig = "Cargar config seleccionada",
 DeleteSelectedConfig = "Eliminar config seleccionada",
@@ -259,6 +273,20 @@ ConfigNamePlaceholder = "Config name...",
 Create = "Create",
 SavedConfigs = "Saved configs",
 NoConfigsSaved = "No configs saved...",
+AutoSaveConfig = "Auto save config",
+AutoSaveConfigDesc = "Writes every change into the config you last loaded, saved or created",
+AutoSaveNeedsConfig = "Load, save or create a config first: auto save writes into it",
+SetAutoload = "Set autoload",
+SetAutoloadDesc = "The selected config loads by itself every time the script runs",
+AutoloadSet = "Autoload set",
+AutoloadSetContent = "\"%s\" will load every time the script runs",
+ResetAutoload = "Reset autoload",
+ResetAutoloadDesc = "The script stops loading a config by itself",
+AutoloadNone = "No autoload is set",
+AutoloadReset = "Autoload reset",
+AutoloadResetContent = "No config will load by itself anymore",
+AutoloadLoaded = "Autoload",
+AutoloadLoadedContent = "Config \"%s\" loaded",
 SaveSelectedConfig = "Save selected config",
 LoadSelectedConfig = "Load selected config",
 DeleteSelectedConfig = "Delete selected config",
@@ -11353,6 +11381,241 @@ function WindowFunctions:LoadConfig(customName: any)
 	return false, err or ("No existe config en " .. entryFolder)
 end
 
+-- ==========================================
+-- CONFIG AUTO SAVE + AUTOLOAD (Configs sub-tab)
+-- Auto save: while it is on, every change of a saveable value is written into the active config (the last one that
+-- was loaded, saved or created) once the values stay the same for half a second.
+-- Autoload: the config set with "Set autoload" is applied once every time the script runs, after the script finished
+-- building its UI. Both settings are stored per config folder in <Library>/config_settings.json (outside the configs folder).
+-- ==========================================
+LV.ConfigAuto = { AutoSave = false }
+
+function LV.GetConfigSettingsPath(): string
+	return LV.LibraryFolderName .. "/config_settings.json"
+end
+
+function LV.ReadConfigSettings(): { [string]: any }
+	local all = CanUseWorkspace() and LoadJsonFile(LV.GetConfigSettingsPath()) or nil
+	local mine = type(all) == "table" and all[LV.ConfigFolderPath] or nil
+	if type(mine) ~= "table" then
+		mine = {}
+	end
+	local autoload = type(mine.Autoload) == "string" and mine.Autoload ~= "" and mine.Autoload or nil
+	return { Autoload = autoload, AutoSave = mine.AutoSave == true }
+end
+
+function LV.WriteConfigSettings(settings: { [string]: any })
+	if not CanUseWorkspace() then
+		return
+	end
+	local path = LV.GetConfigSettingsPath()
+	local all = LoadJsonFile(path)
+	if type(all) ~= "table" then
+		all = {}
+	end
+	all[LV.ConfigFolderPath] = { Autoload = settings.Autoload, AutoSave = settings.AutoSave == true }
+	EnsureFolder(LV.LibraryFolderName)
+	SaveJsonFile(LV.LibraryFolderName, path, all)
+end
+
+-- Called when a config is deleted: it can no longer be the autoload or the auto save target
+function LV.ForgetConfig(name: string)
+	local auto = LV.ConfigAuto
+	if auto.ActiveName == name then
+		auto.ActiveName = nil
+	end
+	if auto.AutoloadName == name then
+		auto.AutoloadName = nil
+		local s = LV.ReadConfigSettings()
+		s.Autoload = nil
+		LV.WriteConfigSettings(s)
+	end
+end
+
+-- Builds the Auto save toggle and the Set autoload / Reset autoload buttons inside the Configs sub-tab,
+-- and starts auto save and autoload when they were left on. It lives in its own function so it does not use
+-- the locals of the tab builder.
+function LV.BuildConfigAuto(cfgSub: any, getSelected: () -> string?, refreshDropdown: (string?) -> ())
+	local auto = LV.ConfigAuto
+	local settings = LV.ReadConfigSettings()
+	auto.AutoloadName = settings.Autoload
+	auto.AutoSave = settings.AutoSave == true
+	local saveToken = 0
+
+	-- Same text for the same values, whatever order the keys come out in
+	local function Canon(v: any): string
+		if type(v) == "table" then
+			local keys = {}
+			for k in pairs(v) do
+				keys[#keys + 1] = k
+			end
+			table.sort(keys, function(a, b)
+				return tostring(a) < tostring(b)
+			end)
+			local parts = {}
+			for _, k in ipairs(keys) do
+				parts[#parts + 1] = tostring(k) .. "=" .. Canon(v[k])
+			end
+			return "{" .. table.concat(parts, ",") .. "}"
+		end
+		return tostring(v)
+	end
+
+	local function StartAutoSave()
+		saveToken += 1
+		local myToken = saveToken
+		task.spawn(function()
+			local baselineName: string? = nil
+			local lastSnap: string? = nil
+			local pendingSnap: string? = nil
+			while auto.AutoSave and myToken == saveToken and LV.MainFrame.Parent do
+				task.wait(0.5)
+				local name = auto.ActiveName
+				if name then
+					local okPayload, payload = pcall(LV.BuildConfigPayload)
+					if okPayload and type(payload) == "table" then
+						local snap = Canon(payload)
+						if name ~= baselineName then
+							-- another config became the active one: what is on screen now is the starting point
+							baselineName, lastSnap, pendingSnap = name, snap, nil
+						elseif snap ~= lastSnap then
+							if snap == pendingSnap then
+								-- the values stayed the same for a tick: write them
+								local _, entryFolder, filePath = LV.GetConfigEntryPaths(name)
+								EnsureFolder(LV.GetBaseProjectPath())
+								EnsureFolder(LV.GetConfigsRootPath())
+								EnsureFolder(entryFolder)
+								pcall(SaveJsonFile, entryFolder, filePath, payload)
+								lastSnap, pendingSnap = snap, nil
+							else
+								pendingSnap = snap
+							end
+						else
+							pendingSnap = nil
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	cfgSub:CreateToggle({
+		Name = Tr("AutoSaveConfig"),
+		Flag = "__Config_AutoSave",
+		Saveable = false,
+		Default = auto.AutoSave,
+		Description = Tr("AutoSaveConfigDesc"),
+		ShowKeybind = false,
+		Callback = function(v)
+			auto.AutoSave = v == true
+			local s = LV.ReadConfigSettings()
+			s.AutoSave = auto.AutoSave
+			LV.WriteConfigSettings(s)
+			if auto.AutoSave then
+				if not auto.ActiveName then
+					WindowFunctions:Notify({
+						Title = Tr("AutoSaveConfig"),
+						Content = Tr("AutoSaveNeedsConfig"),
+						Duration = 3.5,
+					})
+				end
+				StartAutoSave()
+			else
+				saveToken += 1
+			end
+		end,
+	})
+
+	cfgSub:CreateButton({
+		Name = Tr("SetAutoload"),
+		Description = Tr("SetAutoloadDesc"),
+		Callback = function()
+			local selected = getSelected()
+			if not selected then
+				WindowFunctions:Notify({
+					Title = Tr("NothingSelected"),
+					Content = Tr("SelectOneFirst"),
+					Duration = 2.5,
+				})
+				return
+			end
+			local clean = LV.SanitizeFileName(selected, LV.DefaultConfigName)
+			auto.AutoloadName = clean
+			local s = LV.ReadConfigSettings()
+			s.Autoload = clean
+			LV.WriteConfigSettings(s)
+			WindowFunctions:Notify({
+				Title = Tr("AutoloadSet"),
+				Content = Tr("AutoloadSetContent", clean),
+				Duration = 3,
+			})
+		end,
+	})
+
+	cfgSub:CreateButton({
+		Name = Tr("ResetAutoload"),
+		Description = Tr("ResetAutoloadDesc"),
+		Callback = function()
+			if not auto.AutoloadName then
+				WindowFunctions:Notify({
+					Title = Tr("ResetAutoload"),
+					Content = Tr("AutoloadNone"),
+					Duration = 2.5,
+				})
+				return
+			end
+			auto.AutoloadName = nil
+			local s = LV.ReadConfigSettings()
+			s.Autoload = nil
+			LV.WriteConfigSettings(s)
+			WindowFunctions:Notify({
+				Title = Tr("AutoloadReset"),
+				Content = Tr("AutoloadResetContent"),
+				Duration = 3,
+			})
+		end,
+	})
+
+	if auto.AutoSave then
+		StartAutoSave()
+	end
+
+	-- Autoload: wait until the script stops adding elements (0.4 s without news, 5 s at most), then apply the config
+	local autoloadName = auto.AutoloadName
+	if autoloadName then
+		task.spawn(function()
+			local lastAdd = os.clock()
+			local startT = lastAdd
+			local addConn = LV.MainFrame.DescendantAdded:Connect(function()
+				lastAdd = os.clock()
+			end)
+			while os.clock() - lastAdd < 0.4 and os.clock() - startT < 5 do
+				task.wait(0.1)
+			end
+			addConn:Disconnect()
+			if not LV.MainFrame.Parent or auto.AutoloadName ~= autoloadName then
+				return
+			end
+			local ok, info = WindowFunctions:LoadConfig(autoloadName)
+			if ok then
+				auto.ActiveName = autoloadName
+				refreshDropdown(autoloadName)
+				WindowFunctions:Notify({
+					Title = Tr("AutoloadLoaded"),
+					Content = Tr("AutoloadLoadedContent", autoloadName),
+					Duration = 3,
+				})
+			else
+				WindowFunctions:Notify({
+					Title = Tr("ErrorLoadConfig"),
+					Content = tostring(info),
+					Duration = 3.5,
+				})
+			end
+		end)
+	end
+end
+
 LV.currentDefaultThemeName = "elgato theme"
 -- AUTOLOAD: every time the script runs, the theme marked as default (Themes tab > "Set as default theme")
 -- is applied automatically. If no theme is marked as default, nothing is loaded.
@@ -14778,6 +15041,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 				if ok then
 					newCfgBox.SetValue("")
 					RefreshConfigDropdown(cleanNew)
+					LV.ConfigAuto.ActiveName = cleanNew
 					WindowFunctions:Notify({
 						Title = Tr("ConfigCreated"),
 						Content = Tr("SavedIn", filePath),
@@ -14812,6 +15076,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 						local ok, err = SaveJsonFile(entryFolder, filePath, LV.BuildConfigPayload())
 						if ok then
 							RefreshConfigDropdown(cleanSel)
+							LV.ConfigAuto.ActiveName = cleanSel
 							WindowFunctions:Notify({
 								Title = Tr("ConfigSaved"),
 								Content = Tr("SavedIn", filePath),
@@ -14841,6 +15106,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					end
 					local ok, info = WindowFunctions:LoadConfig(selectedConfigName)
 					if ok then
+						LV.ConfigAuto.ActiveName = LV.SanitizeFileName(selectedConfigName, LV.DefaultConfigName)
 						WindowFunctions:Notify({
 							Title = Tr("ConfigLoaded"),
 							Content = Tr("LoadedFrom", tostring(info)),
@@ -14870,6 +15136,7 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					LV.ConfirmAction("delete", Tr("ConfirmDeleteConfig", LV.SanitizeFileName(selectedConfigName, LV.DefaultConfigName)), function()
 						local ok, info = LV.DeleteConfigEntry(selectedConfigName)
 						if ok then
+							LV.ForgetConfig(LV.SanitizeFileName(selectedConfigName, LV.DefaultConfigName))
 							selectedConfigName = nil
 							cfgDropdown.SetValue(nil)
 							RefreshConfigDropdown(nil)
@@ -14888,6 +15155,13 @@ function LV.BuildTabIntoParent(TabConfigOrName: any, sidebarParent: GuiObject)
 					end)
 				end,
 			})
+
+			cfgSub:CreateDivider()
+
+			-- Auto save config toggle + Set autoload / Reset autoload buttons (see CONFIG AUTO SAVE + AUTOLOAD)
+			LV.BuildConfigAuto(cfgSub, function()
+				return selectedConfigName
+			end, RefreshConfigDropdown)
 		end
 
 		if themesSub then
