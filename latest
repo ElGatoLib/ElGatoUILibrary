@@ -1,5 +1,5 @@
 -- ===========================
--- ELGATO UI LIBRARY - V5.18
+-- ELGATO UI LIBRARY - V5.19
 -- ===========================
 
 local TweenService = game:GetService("TweenService")
@@ -85,6 +85,18 @@ AutoloadReset = "Autoload reset",
 AutoloadResetContent = "No config will load by itself anymore",
 AutoloadLoaded = "Autoload",
 AutoloadLoadedContent = "Config \"%s\" loaded",
+KeyNote = "Enter your key to continue.",
+KeyEnter = "Enter Key",
+KeyExit = "Exit",
+KeyGet = "Get key",
+KeySubmit = "Submit",
+KeyInvalid = "Invalid key",
+KeyAccepted = "Key accepted",
+KeyChecking = "Checking...",
+KeyEmpty = "Type your key first",
+KeyNoLink = "No link was set for this key",
+KeyLinkCopied = "Link copied to the clipboard",
+KeyServerError = "Could not reach the key server",
 SaveSelectedConfig = "Guardar config seleccionada",
 LoadSelectedConfig = "Cargar config seleccionada",
 DeleteSelectedConfig = "Eliminar config seleccionada",
@@ -287,6 +299,18 @@ AutoloadReset = "Autoload reset",
 AutoloadResetContent = "No config will load by itself anymore",
 AutoloadLoaded = "Autoload",
 AutoloadLoadedContent = "Config \"%s\" loaded",
+KeyNote = "Enter your key to continue.",
+KeyEnter = "Enter Key",
+KeyExit = "Exit",
+KeyGet = "Get key",
+KeySubmit = "Submit",
+KeyInvalid = "Invalid key",
+KeyAccepted = "Key accepted",
+KeyChecking = "Checking...",
+KeyEmpty = "Type your key first",
+KeyNoLink = "No link was set for this key",
+KeyLinkCopied = "Link copied to the clipboard",
+KeyServerError = "Could not reach the key server",
 SaveSelectedConfig = "Save selected config",
 LoadSelectedConfig = "Load selected config",
 DeleteSelectedConfig = "Delete selected config",
@@ -2348,6 +2372,584 @@ function AnonKit.CreateScrubber(replacement: string, extraRoots: { Instance }?)
 	return scrubber
 end
 
+-- ==========================================
+-- KEY SYSTEM
+-- ElGatoLib:CreateKeySystem({ ... }) shows a small translucent window that asks for a key and WAITS (yields) until
+-- the player enters a valid one (returns true) or presses Exit (returns false).
+-- It also works from CreateWindow({ KeySystem = { ... } }): the window is only built once the key is valid, and
+-- pressing Exit stops the script.
+--   Title = "My Super Hub", Icon = "key-round" (lucide name or rbxassetid), Note = "Enter your key to continue."
+--   Key = "abc"  or  Keys = { "abc", "def" }        -- accepted keys (case sensitive unless CaseSensitive = false)
+--   Validate = function(key) return true end         -- your own check, it takes priority over Key / Keys / KeyURL
+--   KeyURL = "https://.../key.txt"                   -- a link that returns the valid key(s): one per line or a JSON list
+--   GetKeyLink = "https://..."                       -- the "Get key" button copies this link to the clipboard
+--   GetKeyCallback = function() end                  -- optional: runs when "Get key" is pressed
+--   SaveKey = true, FileName = "myhub"               -- remembers a valid key and skips the window next time
+--   Transparency = 0.22                              -- how see-through the window is (never below 0.1: always a bit transparent)
+--   AccentColor = Color3.fromRGB(92, 128, 255), Language = "en" / "es"
+--   Placeholder / ExitText / GetKeyText / SubmitText -- optional texts
+--   Callback = function(key) end, OnExit = function() end
+-- ==========================================
+function ElGatoLib:CreateKeySystem(KeyConfig: any): boolean
+	local cfg: { [string]: any } = typeof(KeyConfig) == "table" and KeyConfig or {}
+	local langCode = ResolveLanguageCode(cfg.Language or ElGatoLib.Language)
+	local dict = Translations[langCode] or Translations.en
+	local function T(key: string): string
+		return dict[key] or Translations.en[key] or key
+	end
+
+	local titleText = tostring(cfg.Title or ElGatoLib.Name or "Key System")
+	local noteText = tostring(cfg.Note or cfg.Description or T("KeyNote"))
+	local placeholderText = tostring(cfg.Placeholder or T("KeyEnter"))
+	local exitText = tostring(cfg.ExitText or T("KeyExit"))
+	local getKeyText = tostring(cfg.GetKeyText or T("KeyGet"))
+	local submitText = tostring(cfg.SubmitText or T("KeySubmit"))
+	local accent: Color3 = typeof(cfg.AccentColor) == "Color3" and cfg.AccentColor or Color3.fromRGB(92, 128, 255)
+	-- always a bit see-through, however it is configured
+	local transparency = math.clamp(tonumber(cfg.Transparency) or 0.22, 0.1, 0.6)
+	local caseSensitive = cfg.CaseSensitive ~= false
+	local getKeyLink = tostring(cfg.GetKeyLink or cfg.Link or "")
+
+	local MUTED = Color3.fromRGB(170, 174, 186)
+	local RED = Color3.fromRGB(255, 104, 112)
+	local GREEN = Color3.fromRGB(96, 214, 140)
+
+	-- Accepted keys
+	local keyList: { string } = {}
+	local function AddKey(k: any)
+		if type(k) == "string" and k ~= "" then
+			table.insert(keyList, k)
+		end
+	end
+	local function AddKeys(source: any)
+		if type(source) == "table" then
+			for _, k in ipairs(source) do
+				AddKey(k)
+			end
+		else
+			AddKey(source)
+		end
+	end
+	AddKeys(cfg.Key)
+	AddKeys(cfg.Keys)
+	if type(cfg.Validate) ~= "function" and #keyList == 0 and not (type(cfg.KeyURL) == "string" and cfg.KeyURL ~= "") then
+		warn("[ElGatoUI] Key system: set Key, Keys, KeyURL or Validate, otherwise no key will ever be valid")
+	end
+
+	local function Trim(s: string): string
+		return (string.gsub(s, "^%s*(.-)%s*$", "%1"))
+	end
+	local function Norm(s: string): string
+		s = Trim(s)
+		return caseSensitive and s or string.lower(s)
+	end
+
+	-- Returns (valid, messageToShow). It may yield (KeyURL downloads the list).
+	local function Check(rawKey: string): (boolean, string?)
+		local trimmed = Trim(rawKey)
+		local key = Norm(rawKey)
+		if key == "" then
+			return false, nil
+		end
+		if type(cfg.Validate) == "function" then
+			local ok, res, msg = pcall(cfg.Validate, trimmed)
+			if ok and res then
+				return true, nil
+			end
+			return false, (ok and type(msg) == "string") and msg or nil
+		end
+		for _, k in ipairs(keyList) do
+			if Norm(k) == key then
+				return true, nil
+			end
+		end
+		if type(cfg.KeyURL) == "string" and cfg.KeyURL ~= "" then
+			local okGet, body = pcall(function()
+				return game:HttpGet(cfg.KeyURL)
+			end)
+			if not okGet or type(body) ~= "string" then
+				return false, T("KeyServerError")
+			end
+			local okJson, decoded = pcall(function()
+				return HttpService:JSONDecode(body)
+			end)
+			if okJson and type(decoded) == "table" then
+				for _, v in pairs(decoded) do
+					if type(v) == "string" and Norm(v) == key then
+						return true, nil
+					end
+				end
+			else
+				for line in string.gmatch(body, "[^\r\n]+") do
+					if Norm(line) == key then
+						return true, nil
+					end
+				end
+			end
+		end
+		return false, nil
+	end
+
+	-- A key saved by a previous run skips the window
+	local saveName = Trim((string.gsub(tostring(cfg.FileName or titleText), "[^%w%-_ ]", "")))
+	if saveName == "" then
+		saveName = "key"
+	end
+	local keyFolder = tostring(ElGatoLib.Name or "ElGatoUI") .. "/Keys"
+	local keyFile = keyFolder .. "/" .. saveName .. ".json"
+	if cfg.SaveKey == true and CanUseWorkspace() then
+		local saved = LoadJsonFile(keyFile)
+		if type(saved) == "table" and type(saved.Key) == "string" and (Check(saved.Key)) then
+			if type(cfg.Callback) == "function" then
+				pcall(cfg.Callback, saved.Key)
+			end
+			return true
+		end
+	end
+
+	-- ---------------------------------------------------------------- UI
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "ElGatoKeySystem"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 2000000
+	gui.Parent = ResolveParentGui()
+
+	-- dark veil behind the window (it also blocks clicks on the game)
+	local Backdrop = Instance.new("Frame")
+	Backdrop.Size = UDim2.new(1, 0, 1, 0)
+	Backdrop.BackgroundColor3 = Color3.new(0, 0, 0)
+	Backdrop.BackgroundTransparency = 1
+	Backdrop.BorderSizePixel = 0
+	Backdrop.Active = true
+	Backdrop.Parent = gui
+
+	local Card = Instance.new("CanvasGroup")
+	Card.Name = "KeyCard"
+	Card.AnchorPoint = Vector2.new(0.5, 0.5)
+	Card.Position = UDim2.new(0.5, 0, 0.5, 0)
+	Card.Size = UDim2.new(0.9, 0, 0, 0)
+	Card.AutomaticSize = Enum.AutomaticSize.Y
+	Card.BackgroundColor3 = Color3.fromRGB(24, 25, 31)
+	Card.BackgroundTransparency = transparency
+	Card.BorderSizePixel = 0
+	Card.GroupTransparency = 1
+	Card.Parent = gui
+
+	local cardSize = Instance.new("UISizeConstraint")
+	cardSize.MaxSize = Vector2.new(420, math.huge)
+	cardSize.Parent = Card
+
+	local cardCorner = Instance.new("UICorner")
+	cardCorner.CornerRadius = UDim.new(0, 18)
+	cardCorner.Parent = Card
+
+	local cardStroke = Instance.new("UIStroke")
+	cardStroke.Color = Color3.new(1, 1, 1)
+	cardStroke.Transparency = 0.86
+	cardStroke.Thickness = 1
+	cardStroke.Parent = Card
+
+	-- the glass gets a little more see-through towards the bottom
+	local cardGlass = Instance.new("UIGradient")
+	cardGlass.Rotation = 90
+	cardGlass.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(1, 0.12),
+	})
+	cardGlass.Parent = Card
+
+	local cardScale = Instance.new("UIScale")
+	cardScale.Scale = 0.94
+	cardScale.Parent = Card
+
+	local cardPad = Instance.new("UIPadding")
+	cardPad.PaddingTop = UDim.new(0, 20)
+	cardPad.PaddingBottom = UDim.new(0, 20)
+	cardPad.PaddingLeft = UDim.new(0, 20)
+	cardPad.PaddingRight = UDim.new(0, 20)
+	cardPad.Parent = Card
+
+	local cardList = Instance.new("UIListLayout")
+	cardList.FillDirection = Enum.FillDirection.Vertical
+	cardList.SortOrder = Enum.SortOrder.LayoutOrder
+	cardList.Padding = UDim.new(0, 12)
+	cardList.Parent = Card
+
+	local function AddCorner(inst: Instance, radius: number)
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, radius)
+		c.Parent = inst
+	end
+
+	local function AddStroke(inst: Instance, transparency2: number): UIStroke
+		local s = Instance.new("UIStroke")
+		s.Color = Color3.new(1, 1, 1)
+		s.Transparency = transparency2
+		s.Thickness = 1
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		s.Parent = inst
+		return s
+	end
+
+	-- Header: icon + title (drag the window from here)
+	local Header = Instance.new("Frame")
+	Header.Size = UDim2.new(1, 0, 0, 30)
+	Header.BackgroundTransparency = 1
+	Header.LayoutOrder = 1
+	Header.Parent = Card
+
+	local HeaderIcon = Instance.new("ImageLabel")
+	HeaderIcon.AnchorPoint = Vector2.new(0, 0.5)
+	HeaderIcon.Position = UDim2.new(0, 0, 0.5, 0)
+	HeaderIcon.Size = UDim2.new(0, 24, 0, 24)
+	HeaderIcon.BackgroundTransparency = 1
+	HeaderIcon.ImageColor3 = Color3.fromRGB(244, 244, 248)
+	HeaderIcon.Parent = Header
+	ApplyIconToImageLabel(HeaderIcon, cfg.Icon or "key-round", "lucide")
+
+	local TitleLbl = Instance.new("TextLabel")
+	TitleLbl.Position = UDim2.new(0, 34, 0, 0)
+	TitleLbl.Size = UDim2.new(1, -34, 1, 0)
+	TitleLbl.BackgroundTransparency = 1
+	TitleLbl.Text = titleText
+	TitleLbl.TextColor3 = Color3.fromRGB(244, 244, 248)
+	TitleLbl.Font = Enum.Font.GothamBold
+	TitleLbl.TextSize = 18
+	TitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	TitleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	TitleLbl.Parent = Header
+
+	local NoteLbl = Instance.new("TextLabel")
+	NoteLbl.Size = UDim2.new(1, 0, 0, 0)
+	NoteLbl.AutomaticSize = Enum.AutomaticSize.Y
+	NoteLbl.BackgroundTransparency = 1
+	NoteLbl.Text = noteText
+	NoteLbl.TextColor3 = MUTED
+	NoteLbl.Font = Enum.Font.Gotham
+	NoteLbl.TextSize = 13
+	NoteLbl.TextWrapped = true
+	NoteLbl.TextXAlignment = Enum.TextXAlignment.Left
+	NoteLbl.TextYAlignment = Enum.TextYAlignment.Top
+	NoteLbl.LayoutOrder = 2
+	NoteLbl.Parent = Card
+
+	-- Key field
+	local InputFrame = Instance.new("Frame")
+	InputFrame.Size = UDim2.new(1, 0, 0, 46)
+	InputFrame.BackgroundColor3 = Color3.new(1, 1, 1)
+	InputFrame.BackgroundTransparency = 0.93
+	InputFrame.BorderSizePixel = 0
+	InputFrame.LayoutOrder = 3
+	InputFrame.Parent = Card
+	AddCorner(InputFrame, 12)
+	local inputStroke = AddStroke(InputFrame, 0.84)
+
+	local InputIcon = Instance.new("ImageLabel")
+	InputIcon.AnchorPoint = Vector2.new(0, 0.5)
+	InputIcon.Position = UDim2.new(0, 14, 0.5, 0)
+	InputIcon.Size = UDim2.new(0, 18, 0, 18)
+	InputIcon.BackgroundTransparency = 1
+	InputIcon.ImageColor3 = MUTED
+	InputIcon.Parent = InputFrame
+	ApplyIconToImageLabel(InputIcon, "key-round", "lucide")
+
+	local KeyBox = Instance.new("TextBox")
+	KeyBox.Position = UDim2.new(0, 44, 0, 0)
+	KeyBox.Size = UDim2.new(1, -56, 1, 0)
+	KeyBox.BackgroundTransparency = 1
+	KeyBox.Text = ""
+	KeyBox.PlaceholderText = placeholderText
+	KeyBox.PlaceholderColor3 = MUTED
+	KeyBox.TextColor3 = Color3.fromRGB(244, 244, 248)
+	KeyBox.Font = Enum.Font.Gotham
+	KeyBox.TextSize = 14
+	KeyBox.TextXAlignment = Enum.TextXAlignment.Left
+	KeyBox.ClearTextOnFocus = false
+	KeyBox.Parent = InputFrame
+
+	-- one line reserved for messages (so the window never jumps)
+	local StatusLbl = Instance.new("TextLabel")
+	StatusLbl.Size = UDim2.new(1, 0, 0, 16)
+	StatusLbl.BackgroundTransparency = 1
+	StatusLbl.Text = ""
+	StatusLbl.TextColor3 = MUTED
+	StatusLbl.Font = Enum.Font.GothamMedium
+	StatusLbl.TextSize = 12
+	StatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+	StatusLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	StatusLbl.LayoutOrder = 4
+	StatusLbl.Parent = Card
+
+	local function SetStatus(text: string, color: Color3)
+		StatusLbl.Text = text
+		StatusLbl.TextColor3 = color
+	end
+
+	-- Buttons: Exit | Get key | Submit
+	local ButtonRow = Instance.new("Frame")
+	ButtonRow.Size = UDim2.new(1, 0, 0, 44)
+	ButtonRow.BackgroundTransparency = 1
+	ButtonRow.LayoutOrder = 5
+	ButtonRow.Parent = Card
+
+	local rowList = Instance.new("UIListLayout")
+	rowList.FillDirection = Enum.FillDirection.Horizontal
+	rowList.SortOrder = Enum.SortOrder.LayoutOrder
+	rowList.Padding = UDim.new(0, 8)
+	rowList.Parent = ButtonRow
+
+	-- icon + text centered together as one group
+	local function MakeButton(order: number, width: UDim, text: string, iconName: string): (TextButton, TextLabel, ImageLabel)
+		local btn = Instance.new("TextButton")
+		btn.Size = UDim2.new(width.Scale, width.Offset, 1, 0)
+		btn.BackgroundColor3 = Color3.new(1, 1, 1)
+		btn.BackgroundTransparency = 0.93
+		btn.BorderSizePixel = 0
+		btn.AutoButtonColor = false
+		btn.Text = ""
+		btn.LayoutOrder = order
+		btn.Parent = ButtonRow
+		AddCorner(btn, 12)
+
+		local icon = Instance.new("ImageLabel")
+		icon.Size = UDim2.new(0, 16, 0, 16)
+		icon.BackgroundTransparency = 1
+		icon.ImageColor3 = Color3.fromRGB(244, 244, 248)
+		icon.Parent = btn
+		ApplyIconToImageLabel(icon, iconName, "lucide")
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Position = UDim2.new(0, 12, 0, 0)
+		lbl.Size = UDim2.new(1, 0, 1, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.Text = text
+		lbl.TextColor3 = Color3.fromRGB(244, 244, 248)
+		lbl.Font = Enum.Font.GothamBold
+		lbl.TextSize = 14
+		lbl.Parent = btn
+
+		local function Layout()
+			icon.Position = UDim2.new(0.5, -(lbl.TextBounds.X / 2) - 12, 0.5, -8)
+		end
+		lbl:GetPropertyChangedSignal("TextBounds"):Connect(Layout)
+		Layout()
+		return btn, lbl, icon
+	end
+
+	local ExitBtn = MakeButton(1, UDim.new(0, 100), exitText, "log-out")
+	local GetKeyBtn = MakeButton(2, UDim.new(0, 118), getKeyText, "key-round")
+	local SubmitBtn, SubmitLbl, SubmitIcon = MakeButton(3, UDim.new(1, -(100 + 118 + 16)), submitText, "arrow-right")
+	AddStroke(ExitBtn, 0.86)
+	AddStroke(GetKeyBtn, 0.86)
+
+	local function Tween(inst: Instance, time: number, props: { [string]: any })
+		TweenService:Create(inst, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play()
+	end
+
+	-- the secondary buttons lighten on hover
+	for _, btn in ipairs({ ExitBtn, GetKeyBtn }) do
+		btn.MouseEnter:Connect(function()
+			Tween(btn, 0.12, { BackgroundTransparency = 0.86 })
+		end)
+		btn.MouseLeave:Connect(function()
+			Tween(btn, 0.12, { BackgroundTransparency = 0.93 })
+		end)
+	end
+
+	-- Submit: dim until something is typed, then it takes the accent color
+	local submitHover = false
+	local function PaintSubmit()
+		local hasText = Trim(KeyBox.Text) ~= ""
+		if hasText then
+			Tween(SubmitBtn, 0.12, {
+				BackgroundColor3 = submitHover and accent:Lerp(Color3.new(1, 1, 1), 0.12) or accent,
+				BackgroundTransparency = 0,
+			})
+			SubmitLbl.TextTransparency = 0
+			SubmitIcon.ImageTransparency = 0
+		else
+			Tween(SubmitBtn, 0.12, { BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.9 })
+			SubmitLbl.TextTransparency = 0.5
+			SubmitIcon.ImageTransparency = 0.5
+		end
+	end
+	PaintSubmit()
+	KeyBox:GetPropertyChangedSignal("Text"):Connect(PaintSubmit)
+	SubmitBtn.MouseEnter:Connect(function()
+		submitHover = true
+		PaintSubmit()
+	end)
+	SubmitBtn.MouseLeave:Connect(function()
+		submitHover = false
+		PaintSubmit()
+	end)
+
+	KeyBox.Focused:Connect(function()
+		Tween(inputStroke, 0.15, { Color = accent, Transparency = 0.2 })
+	end)
+	KeyBox.FocusLost:Connect(function()
+		Tween(inputStroke, 0.15, { Color = Color3.new(1, 1, 1), Transparency = 0.84 })
+	end)
+
+	-- ---------------------------------------------------------------- behavior
+	local result: boolean? = nil
+	local closed = false
+	local busy = false
+	local dragConn: RBXScriptConnection? = nil
+
+	local function Close(value: boolean)
+		if closed then
+			return
+		end
+		closed = true
+		result = value
+		if dragConn then
+			dragConn:Disconnect()
+		end
+		Tween(Card, 0.22, { GroupTransparency = 1 })
+		Tween(cardScale, 0.22, { Scale = 0.96 })
+		Tween(Backdrop, 0.25, { BackgroundTransparency = 1 })
+		task.delay(0.3, function()
+			gui:Destroy()
+		end)
+	end
+
+	local function Shake()
+		local base = Card.Position
+		for _, dx in ipairs({ -9, 9, -6, 6, -3, 3, 0 }) do
+			Tween(Card, 0.045, { Position = UDim2.new(base.X.Scale, base.X.Offset + dx, base.Y.Scale, base.Y.Offset) })
+			task.wait(0.045)
+		end
+	end
+
+	local function Submit()
+		if busy or closed then
+			return
+		end
+		local rawKey = KeyBox.Text
+		if Trim(rawKey) == "" then
+			SetStatus(T("KeyEmpty"), RED)
+			return
+		end
+		busy = true
+		SetStatus(T("KeyChecking"), MUTED)
+		task.spawn(function()
+			local ok, msg = Check(rawKey)
+			if closed then
+				return
+			end
+			if ok then
+				SetStatus(T("KeyAccepted"), GREEN)
+				if cfg.SaveKey == true and CanUseWorkspace() then
+					EnsureFolder(tostring(ElGatoLib.Name or "ElGatoUI"))
+					EnsureFolder(keyFolder)
+					SaveJsonFile(keyFolder, keyFile, { Key = Trim(rawKey) })
+				end
+				if type(cfg.Callback) == "function" then
+					pcall(cfg.Callback, Trim(rawKey))
+				end
+				task.wait(0.5)
+				Close(true)
+			else
+				SetStatus(msg or T("KeyInvalid"), RED)
+				Tween(inputStroke, 0.12, { Color = RED, Transparency = 0.1 })
+				Shake()
+				Tween(inputStroke, 0.4, { Color = Color3.new(1, 1, 1), Transparency = 0.84 })
+				busy = false
+			end
+		end)
+	end
+
+	SubmitBtn.MouseButton1Click:Connect(Submit)
+	KeyBox.FocusLost:Connect(function(enterPressed: boolean)
+		if enterPressed then
+			Submit()
+		end
+	end)
+
+	ExitBtn.MouseButton1Click:Connect(function()
+		if type(cfg.OnExit) == "function" then
+			pcall(cfg.OnExit)
+		end
+		Close(false)
+	end)
+
+	GetKeyBtn.MouseButton1Click:Connect(function()
+		if type(cfg.GetKeyCallback) == "function" then
+			pcall(cfg.GetKeyCallback)
+		end
+		if getKeyLink == "" then
+			if type(cfg.GetKeyCallback) ~= "function" then
+				SetStatus(T("KeyNoLink"), MUTED)
+			end
+			return
+		end
+		local e = GetEnvTable()
+		local copyFn = e.setclipboard or setclipboard or e.toclipboard or toclipboard
+		local copied = false
+		if type(copyFn) == "function" then
+			copied = pcall(copyFn, getKeyLink)
+		end
+		-- no clipboard in this executor: the link itself is shown so it can be read
+		SetStatus(copied and T("KeyLinkCopied") or getKeyLink, copied and accent or MUTED)
+	end)
+
+	-- Drag the window from its header
+	do
+		local dragging = false
+		local dragStart = Vector2.zero
+		local startPos = Card.Position
+		Header.InputBegan:Connect(function(input: InputObject)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				dragStart = Vector2.new(input.Position.X, input.Position.Y)
+				startPos = Card.Position
+				input.Changed:Connect(function()
+					if input.UserInputState == Enum.UserInputState.End then
+						dragging = false
+					end
+				end)
+			end
+		end)
+		dragConn = UserInputService.InputChanged:Connect(function(input: InputObject)
+			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+				local d = Vector2.new(input.Position.X, input.Position.Y) - dragStart
+				Card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end)
+	end
+
+	-- Entrance
+	Tween(Backdrop, 0.3, { BackgroundTransparency = 0.55 })
+	Tween(Card, 0.3, { GroupTransparency = 0 })
+	TweenService:Create(cardScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+
+	-- wait for the answer (the window may also be destroyed from outside)
+	while result == nil and gui.Parent do
+		task.wait(0.05)
+	end
+	return result == true
+end
+
+-- Used by CreateWindow({ KeySystem = {...} }): waits for a valid key, and stops the script when the window is closed
+function ElGatoLib._RunKeySystem(windowConfig: any)
+	local ks = windowConfig.KeySystem
+	if typeof(ks) ~= "table" or ks.Enabled == false then
+		return
+	end
+	local merged: { [string]: any } = {}
+	for k, v in pairs(ks) do
+		merged[k] = v
+	end
+	merged.Title = merged.Title or windowConfig.Title
+	merged.Icon = merged.Icon or windowConfig.Icon
+	merged.Language = merged.Language or windowConfig.Language
+	if not ElGatoLib:CreateKeySystem(merged) then
+		error("[ElGatoUI] The key system was closed without a valid key", 0)
+	end
+end
+
 function ElGatoLib:CreateWindow(Config: any)
 local LV: { [string]: any } = {} -- holds long-lived locals (Luau limits a function to 200 locals)
 CleanupPreviousInstance()
@@ -2359,6 +2961,9 @@ function LV.TrackConn(conn: RBXScriptConnection): RBXScriptConnection
 end
 
 Config = typeof(Config) == "table" and Config or {}
+
+-- Key system: the window is only built once a valid key was entered (this waits for it)
+ElGatoLib._RunKeySystem(Config)
 
 local LangCode = ResolveLanguageCode(Config.Language)
 local Dict = Translations[LangCode] or Translations.en
